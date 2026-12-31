@@ -1,0 +1,676 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FruitStudio IA v4</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { background: radial-gradient(circle at top, #18100a 0%, #09090b 45%, #000000 100%); color: #fff; font-family: system-ui, -apple-system, sans-serif; }
+    .card { background: #111113; border: 1px solid rgba(255,255,255,0.09); }
+    .btn-orange { background: linear-gradient(135deg, #ff7a18 0%, #f97316 55%, #ea580c 100%); }
+    .btn-orange:hover { filter: brightness(1.08); }
+    .input-dark { background: #18181b; border: 1px solid rgba(255,255,255,0.12); color: #fff; }
+    .input-dark:focus { outline: none; border-color: #f97316; box-shadow: 0 0 0 2px rgba(249,115,22,0.25); }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+
+  <!-- TOAST -->
+  <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-orange-500 text-black font-semibold text-sm shadow-lg"></div>
+
+  <!-- AUTH SCREEN -->
+  <div id="authScreen" class="min-h-screen flex items-center justify-center p-4">
+    <div class="card w-full max-w-md rounded-2xl p-6 shadow-2xl">
+      <div class="flex items-center gap-3 mb-6">
+        <div class="w-10 h-10 rounded-xl btn-orange flex items-center justify-center font-black text-black text-lg">F</div>
+        <div>
+          <h1 class="text-xl font-bold tracking-tight">FruitStudio IA</h1>
+          <p class="text-xs text-zinc-400">Studio vidéo 3D · v4.0</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-900 mb-5">
+        <button id="tabLogin" class="py-2 rounded-lg text-sm font-semibold bg-orange-500 text-black">Connexion</button>
+        <button id="tabRegister" class="py-2 rounded-lg text-sm font-semibold text-zinc-400">Inscription</button>
+      </div>
+
+      <div id="authAlert" class="hidden mb-4 p-3 rounded-xl text-sm"></div>
+
+      <form id="loginForm" class="space-y-3">
+        <input id="loginEmail" type="email" required placeholder="Email" class="input-dark w-full px-3.5 py-2.5 rounded-xl text-sm" />
+        <input id="loginPassword" type="password" required placeholder="Mot de passe" class="input-dark w-full px-3.5 py-2.5 rounded-xl text-sm" />
+        <button type="submit" class="btn-orange w-full py-2.5 rounded-xl font-bold text-black text-sm">Se connecter</button>
+      </form>
+
+      <form id="registerForm" class="hidden space-y-3">
+        <input id="regName" type="text" required placeholder="Ton nom / pseudo" class="input-dark w-full px-3.5 py-2.5 rounded-xl text-sm" />
+        <input id="regEmail" type="email" required placeholder="Email" class="input-dark w-full px-3.5 py-2.5 rounded-xl text-sm" />
+        <input id="regPassword" type="password" minlength="6" required placeholder="Mot de passe (6+ caractères)" class="input-dark w-full px-3.5 py-2.5 rounded-xl text-sm" />
+        <button type="submit" class="btn-orange w-full py-2.5 rounded-xl font-bold text-black text-sm">Créer mon compte</button>
+        <p class="text-xs text-zinc-400 text-center">Ton compte sera activé après validation de l'administrateur.</p>
+      </form>
+    </div>
+  </div>
+
+  <!-- MAIN APP -->
+  <div id="appScreen" class="hidden min-h-screen flex flex-col">
+    <!-- TOP BAR -->
+    <header class="sticky top-0 z-30 border-b border-white/10 bg-black/85 backdrop-blur px-3 sm:px-6 py-3">
+      <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg btn-orange flex items-center justify-center font-black text-black">F</div>
+          <span class="font-bold text-base tracking-tight">FruitStudio <span class="text-orange-500">IA</span></span>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs">
+          <button id="btnProjects" class="px-3 py-1.5 rounded-lg bg-zinc-900 border border-white/10 hover:border-orange-500/60 font-medium">Mes Projets</button>
+          <button id="btnGeminiKeys" class="px-3 py-1.5 rounded-lg bg-zinc-900 border border-white/10 hover:border-orange-500/60 font-medium">
+            Clés Gemini <span id="geminiCountBadge" class="ml-1 text-orange-400 font-bold">0/3</span>
+          </button>
+          <button id="btnMetaKey" class="px-3 py-1.5 rounded-lg bg-zinc-900 border border-white/10 hover:border-orange-500/60 font-medium">
+            Clé Meta <span id="metaBadge" class="ml-1 text-zinc-400">off</span>
+          </button>
+          <button id="btnAdmin" class="hidden px-3 py-1.5 rounded-lg bg-orange-500/20 border border-orange-500/50 text-orange-300 font-semibold">Admin</button>
+          <button id="btnLogout" class="px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-white/10 text-zinc-400 hover:text-white">Quitter</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- CONTENT -->
+    <main class="max-w-7xl w-full mx-auto px-3 sm:px-6 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 flex-1">
+      <!-- LEFT PANEL -->
+      <aside class="lg:col-span-4 space-y-4">
+        <div class="card rounded-2xl p-4 space-y-4">
+          <div class="flex items-center justify-between gap-2">
+            <input id="projectTitleInput" type="text" placeholder="Nom du projet" value="Nouveau projet" class="input-dark flex-1 px-3 py-1.5 rounded-lg text-sm font-semibold" />
+            <button id="btnSaveProject" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold border border-white/10">Sauver</button>
+          </div>
+
+          <!-- VIDEO DROPZONE -->
+          <label class="block border-2 border-dashed border-white/15 hover:border-orange-500/70 rounded-xl p-4 text-center cursor-pointer transition bg-zinc-950/60">
+            <input id="videoInput" type="file" accept="video/mp4,video/quicktime,video/webm" class="hidden" />
+            <div id="videoPlaceholder">
+              <p class="text-sm font-semibold text-white">Importer une vidéo MP4</p>
+              <p class="text-xs text-zinc-400 mt-1">Max 50 Mo · TikTok / Reels / Shorts</p>
+            </div>
+            <video id="videoPreview" controls class="hidden w-full max-h-56 rounded-lg mx-auto"></video>
+            <p id="videoName" class="hidden text-xs text-orange-400 mt-2 truncate"></p>
+          </label>
+
+          <!-- FORMAT HD -->
+          <div>
+            <p class="text-xs font-semibold text-zinc-300 mb-2">Format vidéo HD</p>
+            <div class="grid grid-cols-2 gap-2">
+              <button type="button" data-format="tiktok_9_16" class="format-btn py-2 px-2 rounded-xl text-xs font-bold bg-orange-500 text-black border border-orange-500">TikTok 9:16</button>
+              <button type="button" data-format="youtube_16_9" class="format-btn py-2 px-2 rounded-xl text-xs font-semibold bg-zinc-900 text-zinc-300 border border-white/10">YouTube 16:9</button>
+            </div>
+          </div>
+
+          <!-- UNIVERS MULTI-CHECKBOX -->
+          <div class="relative">
+            <p class="text-xs font-semibold text-zinc-300 mb-2">Univers de personnages</p>
+            <button type="button" id="universeToggleBtn" class="input-dark w-full px-3 py-2 rounded-xl text-sm text-left flex items-center justify-between">
+              <span id="universeSummary" class="truncate">Auto (selon la vidéo)</span>
+              <span class="text-orange-400 ml-2">▾</span>
+            </button>
+            <div id="universeMenu" class="hidden mt-2 p-3 rounded-xl bg-zinc-950 border border-white/15 space-y-2 text-sm">
+              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" value="auto" class="univ-cb accent-orange-500" checked /> Auto (selon la vidéo)</label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" value="fruits_realistic" class="univ-cb accent-orange-500" /> Fruits 3D hyper-réalistes</label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" value="fruits_crystal" class="univ-cb accent-orange-500" /> Fruits cristal facetté</label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" value="cockroaches_3d" class="univ-cb accent-orange-500" /> Cafards / Insectes 3D</label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" value="humans_cartoon" class="univ-cb accent-orange-500" /> Humains 3D Cartoon</label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" value="humans_realistic" class="univ-cb accent-orange-500" /> Humains 3D Semi-réalistes</label>
+              <input id="customUniverseInput" type="text" placeholder="Autre univers (ex. légumes, animaux…)" class="input-dark w-full px-2.5 py-1.5 rounded-lg text-xs mt-1" />
+            </div>
+          </div>
+
+          <!-- LANGUE -->
+          <div>
+            <p class="text-xs font-semibold text-zinc-300 mb-2">Langue des dialogues (Grok)</p>
+            <select id="languageSelect" class="input-dark w-full px-3 py-2 rounded-xl text-sm">
+              <option value="Français">Français</option>
+              <option value="Anglais">Anglais</option>
+              <option value="Espagnol">Espagnol</option>
+              <option value="Portugais">Portugais</option>
+              <option value="Arabe">Arabe</option>
+              <option value="Autre">Autre…</option>
+            </select>
+            <input id="customLangInput" type="text" placeholder="Précise la langue…" class="hidden input-dark w-full px-3 py-1.5 rounded-lg text-xs mt-2" />
+          </div>
+
+          <!-- SWAPS -->
+          <div>
+            <p class="text-xs font-semibold text-zinc-300 mb-1.5">Remplacements (optionnel)</p>
+            <input id="swapsInput" type="text" placeholder="Ex. Pomme → Poire (H), Cerise → Fraise (F)" class="input-dark w-full px-3 py-2 rounded-xl text-xs" />
+          </div>
+
+          <!-- REPHRASE TOGGLE -->
+          <label class="flex items-center justify-between cursor-pointer pt-1">
+            <span class="text-xs font-medium text-zinc-200">Reformuler les paroles (100 % original)</span>
+            <input id="rephraseToggle" type="checkbox" checked class="w-4 h-4 accent-orange-500" />
+          </label>
+
+          <div id="analyzeError" class="hidden p-3 rounded-xl bg-red-500/15 border border-red-500/40 text-red-200 text-xs"></div>
+
+          <button id="btnAnalyze" class="btn-orange w-full py-3 rounded-xl font-bold text-black text-sm shadow-lg">
+            Analyser & Générer
+          </button>
+        </div>
+      </aside>
+
+      <!-- RIGHT WORKSPACE -->
+      <section class="lg:col-span-8 space-y-4">
+        <div id="emptyState" class="card rounded-2xl p-8 text-center">
+          <p class="text-lg font-bold">Prêt à créer</p>
+          <p class="text-sm text-zinc-400 mt-1">Ajoute tes clés Gemini dans <span class="text-orange-400 font-semibold">Clés Gemini</span>, importe une vidéo MP4 puis lance l'analyse.</p>
+        </div>
+
+        <div id="loadingState" class="hidden card rounded-2xl p-8 text-center">
+          <div class="w-10 h-10 border-4 border-orange-500 border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
+          <p class="font-semibold">Analyse vidéo & audio en cours…</p>
+          <p class="text-xs text-zinc-400 mt-1">Bascule automatique sur la clé suivante en cas de quota (429).</p>
+        </div>
+
+        <div id="resultArea" class="hidden space-y-4">
+          <div id="resultMeta" class="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-300"></div>
+          <div id="bibleCard" class="card rounded-2xl p-4 space-y-2"></div>
+          <div id="scenesGrid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+          <div id="montageCard" class="card rounded-2xl p-4"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL: GEMINI 3 KEYS -->
+  <div id="geminiModal" class="hidden fixed inset-0 z-40 bg-black/75 flex items-center justify-center p-4">
+    <div class="card w-full max-w-lg rounded-2xl p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="font-bold text-base">Pool de 3 clés Gemini (BYOK)</h2>
+        <button data-close="geminiModal" class="text-zinc-400 hover:text-white text-lg">✕</button>
+      </div>
+      <p class="text-xs text-zinc-400">Stockées uniquement dans ton navigateur. Si une clé atteint son quota (429), l'appli bascule automatiquement sur la clé active suivante. <a href="https://aistudio.google.com/apikey" target="_blank" class="text-orange-400 underline">Créer une clé gratuite</a></p>
+      <div id="geminiSlots" class="space-y-2.5"></div>
+      <div class="flex justify-end gap-2">
+        <button data-close="geminiModal" class="px-4 py-2 rounded-xl bg-zinc-800 text-xs font-semibold">Fermer</button>
+        <button id="saveGeminiBtn" class="btn-orange px-4 py-2 rounded-xl text-black text-xs font-bold">Enregistrer</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: META KEY -->
+  <div id="metaModal" class="hidden fixed inset-0 z-40 bg-black/75 flex items-center justify-center p-4">
+    <div class="card w-full max-w-md rounded-2xl p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="font-bold text-base">Clé API Meta (optionnelle)</h2>
+        <button data-close="metaModal" class="text-zinc-400 hover:text-white text-lg">✕</button>
+      </div>
+      <p class="text-xs text-zinc-400">Permet d'utiliser le bouton <span class="text-orange-400 font-semibold">Générer (Meta)</span> (Muse Image 2 HD) directement sur chaque scène.</p>
+      <input id="metaKeyInput" type="password" placeholder="MODEL_API_KEY" class="input-dark w-full px-3 py-2 rounded-xl text-sm" />
+      <div class="flex justify-between gap-2">
+        <button id="clearMetaBtn" class="px-3 py-2 rounded-xl bg-zinc-900 border border-white/10 text-xs text-zinc-300">Effacer</button>
+        <button id="saveMetaBtn" class="btn-orange px-4 py-2 rounded-xl text-black text-xs font-bold">Enregistrer</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: PROJECTS -->
+  <div id="projectsModal" class="hidden fixed inset-0 z-40 bg-black/75 flex items-center justify-center p-4">
+    <div class="card w-full max-w-lg rounded-2xl p-5 space-y-4 max-h-[85vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h2 class="font-bold text-base">Mes Projets</h2>
+        <button data-close="projectsModal" class="text-zinc-400 hover:text-white text-lg">✕</button>
+      </div>
+      <button id="btnNewProject" class="btn-orange w-full py-2 rounded-xl text-black text-xs font-bold">+ Nouveau projet</button>
+      <div id="projectsList" class="space-y-2"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: ADMIN -->
+  <div id="adminModal" class="hidden fixed inset-0 z-40 bg-black/75 flex items-center justify-center p-4">
+    <div class="card w-full max-w-2xl rounded-2xl p-5 space-y-4 max-h-[85vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h2 class="font-bold text-base">Panel Administrateur</h2>
+        <button data-close="adminModal" class="text-zinc-400 hover:text-white text-lg">✕</button>
+      </div>
+      <div id="adminUsersList" class="space-y-2"></div>
+    </div>
+  </div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let currentUser = null;
+let currentProjectId = null;
+let currentFormat = "tiktok_9_16";
+let currentResult = null;
+let selectedFile = null;
+
+function toast(msg) {
+  const el = $("toast");
+  el.textContent = msg;
+  el.classList.remove("hidden");
+  setTimeout(() => el.classList.add("hidden"), 2500);
+}
+
+function getGeminiPool() {
+  try {
+    const raw = JSON.parse(localStorage.getItem("fs_gemini_pool") || "null");
+    if (Array.isArray(raw) && raw.length === 3) return raw;
+  } catch {}
+  return [
+    { key: "", enabled: true, label: "Clé 1" },
+    { key: "", enabled: true, label: "Clé 2" },
+    { key: "", enabled: true, label: "Clé 3" },
+  ];
+}
+
+function getActiveGeminiKeys() {
+  return getGeminiPool().filter((s) => s.enabled && s.key.trim()).map((s) => s.key.trim());
+}
+
+function refreshKeyBadges() {
+  const count = getActiveGeminiKeys().length;
+  $("geminiCountBadge").textContent = `${count}/3`;
+  const mk = (localStorage.getItem("fs_meta_key") || "").trim();
+  $("metaBadge").textContent = mk ? "✓" : "off";
+  $("metaBadge").className = mk ? "ml-1 text-emerald-400 font-bold" : "ml-1 text-zinc-400";
+}
+
+function renderGeminiSlots() {
+  const pool = getGeminiPool();
+  $("geminiSlots").innerHTML = pool.map((s, i) => `
+    <div class="p-3 rounded-xl bg-zinc-950 border border-white/10 space-y-2">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-bold text-orange-400">Clé ${i + 1}</span>
+        <label class="flex items-center gap-1.5 text-xs cursor-pointer">
+          <input type="checkbox" data-slot-enabled="${i}" ${s.enabled ? "checked" : ""} class="accent-orange-500" />
+          Active
+        </label>
+      </div>
+      <input type="password" data-slot-key="${i}" value="${(s.key || "").replace(/"/g, "&quot;")}" placeholder="AIza..." class="input-dark w-full px-3 py-1.5 rounded-lg text-xs" />
+    </div>
+  `).join("");
+}
+
+function getSelectedUniverses() {
+  return [...document.querySelectorAll(".univ-cb:checked")].map((c) => c.value);
+}
+
+function updateUniverseSummary() {
+  const vals = getSelectedUniverses();
+  const labels = {
+    auto: "Auto",
+    fruits_realistic: "Fruits 3D",
+    fruits_crystal: "Cristal",
+    cockroaches_3d: "Cafards 3D",
+    humans_cartoon: "Humains Cartoon",
+    humans_realistic: "Humains Réalistes",
+  };
+  const custom = $("customUniverseInput").value.trim();
+  const parts = vals.map((v) => labels[v] || v);
+  if (custom) parts.push(custom);
+  $("universeSummary").textContent = parts.length ? parts.join(", ") : "Auto (selon la vidéo)";
+}
+
+function getOutputLanguage() {
+  return $("languageSelect").value === "Autre"
+    ? ($("customLangInput").value.trim() || "Français")
+    : $("languageSelect").value;
+}
+
+function showApp(user) {
+  currentUser = user;
+  $("authScreen").classList.add("hidden");
+  $("appScreen").classList.remove("hidden");
+  $("btnAdmin").classList.toggle("hidden", user.role !== "admin");
+  refreshKeyBadges();
+}
+
+function showAuth() {
+  currentUser = null;
+  $("appScreen").classList.add("hidden");
+  $("authScreen").classList.remove("hidden");
+}
+
+function setAuthAlert(msg, ok = false) {
+  const el = $("authAlert");
+  el.textContent = msg;
+  el.className = `mb-4 p-3 rounded-xl text-sm ${ok ? "bg-emerald-500/15 border border-emerald-500/40 text-emerald-200" : "bg-red-500/15 border border-red-500/40 text-red-200"}`;
+}
+
+// AUTH TABS
+$("tabLogin").onclick = () => {
+  $("loginForm").classList.remove("hidden");
+  $("registerForm").classList.add("hidden");
+  $("tabLogin").className = "py-2 rounded-lg text-sm font-semibold bg-orange-500 text-black";
+  $("tabRegister").className = "py-2 rounded-lg text-sm font-semibold text-zinc-400";
+  $("authAlert").classList.add("hidden");
+};
+$("tabRegister").onclick = () => {
+  $("registerForm").classList.remove("hidden");
+  $("loginForm").classList.add("hidden");
+  $("tabRegister").className = "py-2 rounded-lg text-sm font-semibold bg-orange-500 text-black";
+  $("tabLogin").className = "py-2 rounded-lg text-sm font-semibold text-zinc-400";
+  $("authAlert").classList.add("hidden");
+};
+
+$("loginForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const res = await fetch("/api/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: $("loginEmail").value, password: $("loginPassword").value }),
+  });
+  const data = await res.json();
+  if (!res.ok) return setAuthAlert(data.detail || "Erreur de connexion");
+  showApp(data.user);
+};
+
+$("registerForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const res = await fetch("/api/auth/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: $("regName").value, email: $("regEmail").value, password: $("regPassword").value }),
+  });
+  const data = await res.json();
+  if (!res.ok) return setAuthAlert(data.detail || "Erreur d'inscription");
+  setAuthAlert(data.message, true);
+  $("registerForm").reset();
+};
+
+$("btnLogout").onclick = async () => {
+  await fetch("/api/auth/logout", { method: "POST" });
+  showAuth();
+};
+
+// MODALS
+document.querySelectorAll("[data-close]").forEach((btn) => {
+  btn.onclick = () => $(btn.dataset.close).classList.add("hidden");
+});
+
+$("btnGeminiKeys").onclick = () => { renderGeminiSlots(); $("geminiModal").classList.remove("hidden"); };
+$("saveGeminiBtn").onclick = () => {
+  const next = [0, 1, 2].map((i) => ({
+    label: `Clé ${i + 1}`,
+    enabled: document.querySelector(`[data-slot-enabled="${i}"]`).checked,
+    key: document.querySelector(`[data-slot-key="${i}"]`).value.trim(),
+  }));
+  localStorage.setItem("fs_gemini_pool", JSON.stringify(next));
+  refreshKeyBadges();
+  $("geminiModal").classList.add("hidden");
+  toast("Clés Gemini enregistrées !");
+};
+
+$("btnMetaKey").onclick = () => {
+  $("metaKeyInput").value = localStorage.getItem("fs_meta_key") || "";
+  $("metaModal").classList.remove("hidden");
+};
+$("saveMetaBtn").onclick = () => {
+  localStorage.setItem("fs_meta_key", $("metaKeyInput").value.trim());
+  refreshKeyBadges();
+  $("metaModal").classList.add("hidden");
+  toast("Clé Meta enregistrée !");
+};
+$("clearMetaBtn").onclick = () => {
+  localStorage.removeItem("fs_meta_key");
+  $("metaKeyInput").value = "";
+  refreshKeyBadges();
+  toast("Clé Meta effacée.");
+};
+
+// FORMAT & UNIVERS & LANG
+document.querySelectorAll(".format-btn").forEach((btn) => {
+  btn.onclick = () => {
+    currentFormat = btn.dataset.format;
+    document.querySelectorAll(".format-btn").forEach((b) => {
+      b.className = b === btn
+        ? "format-btn py-2 px-2 rounded-xl text-xs font-bold bg-orange-500 text-black border border-orange-500"
+        : "format-btn py-2 px-2 rounded-xl text-xs font-semibold bg-zinc-900 text-zinc-300 border border-white/10";
+    });
+  };
+});
+
+$("universeToggleBtn").onclick = () => $("universeMenu").classList.toggle("hidden");
+document.querySelectorAll(".univ-cb").forEach((cb) => {
+  cb.onchange = () => {
+    if (cb.value === "auto" && cb.checked) {
+      document.querySelectorAll(".univ-cb").forEach((o) => { if (o !== cb) o.checked = false; });
+    } else if (cb.value !== "auto" && cb.checked) {
+      const autoCb = document.querySelector('.univ-cb[value="auto"]');
+      if (autoCb) autoCb.checked = false;
+    }
+    updateUniverseSummary();
+  };
+});
+$("customUniverseInput").oninput = updateUniverseSummary;
+$("languageSelect").onchange = () => {
+  $("customLangInput").classList.toggle("hidden", $("languageSelect").value !== "Autre");
+};
+
+// VIDEO INPUT
+$("videoInput").onchange = (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  selectedFile = file;
+  $("videoPlaceholder").classList.add("hidden");
+  const vid = $("videoPreview");
+  vid.src = URL.createObjectURL(file);
+  vid.classList.remove("hidden");
+  $("videoName").textContent = `${file.name} (${(file.size / 1024 / 1024).toFixed(1)} Mo)`;
+  $("videoName").classList.remove("hidden");
+};
+
+// PROJECTS
+async function loadProjects() {
+  const res = await fetch("/api/projects");
+  const data = await res.json();
+  const list = data.projects || [];
+  $("projectsList").innerHTML = list.length ? list.map((p) => `
+    <div class="p-3 rounded-xl bg-zinc-950 border border-white/10 flex items-center justify-between gap-2">
+      <div class="min-w-0 cursor-pointer flex-1" onclick="openProject(${JSON.stringify(p).replace(/"/g, "&quot;")})">
+        <p class="text-sm font-semibold truncate">${p.title}</p>
+        <p class="text-xs text-zinc-400">${p.platform_format === "youtube_16_9" ? "YouTube 16:9" : "TikTok 9:16"} · ${p.output_language}</p>
+      </div>
+      <button onclick="deleteProject(${p.id})" class="px-2.5 py-1 rounded-lg bg-red-500/15 text-red-300 text-xs">Suppr</button>
+    </div>
+  `).join("") : '<p class="text-xs text-zinc-400 text-center py-4">Aucun projet sauvegardé.</p>';
+}
+
+window.openProject = (p) => {
+  currentProjectId = p.id;
+  $("projectTitleInput").value = p.title;
+  currentFormat = p.platform_format || "tiktok_9_16";
+  if (p.result_json) {
+    currentResult = p.result_json;
+    renderResult(currentResult);
+  }
+  $("projectsModal").classList.add("hidden");
+  toast("Projet chargé !");
+};
+
+window.deleteProject = async (id) => {
+  await fetch(`/api/projects/${id}`, { method: "DELETE" });
+  if (currentProjectId === id) currentProjectId = null;
+  loadProjects();
+};
+
+$("btnProjects").onclick = () => { loadProjects(); $("projectsModal").classList.remove("hidden"); };
+$("btnNewProject").onclick = () => {
+  currentProjectId = null;
+  currentResult = null;
+  $("projectTitleInput").value = "Nouveau projet";
+  $("resultArea").classList.add("hidden");
+  $("emptyState").classList.remove("hidden");
+  $("projectsModal").classList.add("hidden");
+};
+
+async function saveCurrentProject(resultOverride = null) {
+  const payload = {
+    title: $("projectTitleInput").value.trim() || "Nouveau projet",
+    platform_format: currentFormat,
+    character_universes: getSelectedUniverses(),
+    output_language: getOutputLanguage(),
+    rephrase_enabled: $("rephraseToggle").checked,
+    result_json: resultOverride ?? currentResult,
+  };
+  const url = currentProjectId ? `/api/projects/${currentProjectId}` : "/api/projects";
+  const method = currentProjectId ? "PUT" : "POST";
+  const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+  if (res.ok) {
+    const data = await res.json();
+    currentProjectId = data.project.id;
+    toast("Projet sauvegardé !");
+  }
+}
+$("btnSaveProject").onclick = () => saveCurrentProject();
+
+// ADMIN
+async function loadAdminUsers() {
+  const res = await fetch("/api/admin/users");
+  const data = await res.json();
+  $("adminUsersList").innerHTML = (data.users || []).map((u) => `
+    <div class="p-3 rounded-xl bg-zinc-950 border border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div>
+        <p class="font-bold text-white">${u.name} <span class="text-zinc-400">(${u.email})</span></p>
+        <p class="mt-0.5 ${u.status === "approved" ? "text-emerald-400" : u.status === "blocked" ? "text-red-400" : "text-orange-400"}">Statut : ${u.status}</p>
+      </div>
+      <div class="flex gap-1.5">
+        <button onclick="setUserStatus(${u.id},'approved')" class="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 font-semibold">Approuver</button>
+        <button onclick="setUserStatus(${u.id},'blocked')" class="px-2.5 py-1 rounded-lg bg-red-500/20 text-red-300 font-semibold">Bloquer</button>
+      </div>
+    </div>
+  `).join("");
+}
+window.setUserStatus = async (id, status) => {
+  await fetch(`/api/admin/users/${id}/status`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }) });
+  loadAdminUsers();
+  toast("Statut mis à jour.");
+};
+$("btnAdmin").onclick = () => { loadAdminUsers(); $("adminModal").classList.remove("hidden"); };
+
+// ANALYZE
+$("btnAnalyze").onclick = async () => {
+  $("analyzeError").classList.add("hidden");
+  if (!selectedFile) {
+    $("analyzeError").textContent = "Importe d'abord une vidéo MP4.";
+    return $("analyzeError").classList.remove("hidden");
+  }
+  const activeKeys = getActiveGeminiKeys();
+  const fd = new FormData();
+  fd.append("video", selectedFile);
+  fd.append("platform_format", currentFormat);
+  fd.append("character_universes", JSON.stringify(getSelectedUniverses()));
+  fd.append("custom_universe", $("customUniverseInput").value.trim());
+  fd.append("swaps", $("swapsInput").value.trim());
+  fd.append("output_language", getOutputLanguage());
+  fd.append("rephrase_enabled", String($("rephraseToggle").checked));
+
+  $("emptyState").classList.add("hidden");
+  $("resultArea").classList.add("hidden");
+  $("loadingState").classList.remove("hidden");
+
+  try {
+    const res = await fetch("/api/analyze", {
+      method: "POST",
+      headers: activeKeys.length ? { "X-Gemini-Api-Keys": JSON.stringify(activeKeys) } : {},
+      body: fd,
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Erreur d'analyse.");
+    currentResult = data;
+    if (data.title && $("projectTitleInput").value === "Nouveau projet") {
+      $("projectTitleInput").value = data.title;
+    }
+    renderResult(data);
+    await saveCurrentProject(data);
+    toast(data.failover_occurred ? `Réussi avec Clé ${data.used_key_index} (bascule auto) !` : `Analyse réussie (Clé ${data.used_key_index}) !`);
+  } catch (err) {
+    $("analyzeError").textContent = err.message;
+    $("analyzeError").classList.remove("hidden");
+    $("emptyState").classList.remove("hidden");
+  } finally {
+    $("loadingState").classList.add("hidden");
+  }
+};
+
+function copyText(txt, label) {
+  navigator.clipboard.writeText(txt).then(() => toast(`${label} copié !`));
+}
+
+window.genMetaImage = async (idx) => {
+  const s = currentResult?.scenes?.[idx];
+  if (!s) return;
+  const btn = $(`metaBtn-${idx}`);
+  btn.disabled = true;
+  btn.textContent = "Génération…";
+  try {
+    const res = await fetch("/api/generate-image", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Meta-Api-Key": (localStorage.getItem("fs_meta_key") || "").trim(),
+      },
+      body: JSON.stringify({ prompt: s.image_prompt_en, platform_format: currentFormat }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Erreur Meta.");
+    const imgWrap = $(`metaImg-${idx}`);
+    imgWrap.innerHTML = `<img src="${data.image_data_url}" class="w-full rounded-xl mt-2" /><a download="scene-${s.scene_number}.png" href="${data.image_data_url}" class="inline-block mt-2 text-xs text-orange-400 underline">Télécharger HD</a>`;
+    toast("Image générée !");
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Générer (Meta)";
+  }
+};
+
+function renderResult(data) {
+  $("emptyState").classList.add("hidden");
+  $("resultArea").classList.remove("hidden");
+  $("resultMeta").innerHTML = `<span class="font-bold text-white">${data.title || "Projet"}</span><span>${data.platform_format === "youtube_16_9" ? "YouTube 16:9 HD" : "TikTok 9:16 HD"} · ${data.output_language || "Français"}</span>`;
+  const chars = (data.locked_bible?.characters || []).map((c) => `
+    <div class="text-xs"><span class="font-bold text-orange-400">${c.name} (${c.gender_fr})</span> : ${c.summary_fr}</div>
+  `).join("");
+  $("bibleCard").innerHTML = `<p class="text-xs font-bold uppercase tracking-wider text-zinc-400">Bible verrouillée</p>${chars}<p class="text-xs text-zinc-400 pt-1"><b>Décor :</b> ${data.locked_bible?.location_lock_en || ""}</p>`;
+
+  $("scenesGrid").innerHTML = (data.scenes || []).map((s, idx) => `
+    <div class="card rounded-2xl p-4 flex flex-col justify-between gap-3">
+      <div class="space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="font-bold text-sm">Scène ${s.scene_number} · ${s.title_fr}</h3>
+          <span class="px-2 py-0.5 rounded-full bg-orange-500/20 text-orange-300 text-xs font-bold">${s.duration_sec} s</span>
+        </div>
+        <p class="text-xs text-zinc-300">${s.context_fr}</p>
+        <div id="metaImg-${idx}"></div>
+      </div>
+      <div class="grid grid-cols-3 gap-1.5 text-[11px] font-semibold">
+        <button onclick='copyText(${JSON.stringify(s.image_prompt_en)}, "Prompt Image")' class="py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-white/10">Copier Image</button>
+        <button id="metaBtn-${idx}" onclick="genMetaImage(${idx})" class="py-2 rounded-lg bg-orange-500/20 hover:bg-orange-500/30 border border-orange-500/50 text-orange-300">Générer (Meta)</button>
+        <button onclick='copyText(${JSON.stringify(s.animation_prompt_en)}, "Prompt Grok")' class="py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-white/10">Copier Grok</button>
+      </div>
+    </div>
+  `).join("");
+
+  $("montageCard").innerHTML = `<p class="text-xs font-bold text-orange-400 mb-1">Montage final (CapCut / TikTok)</p><p class="text-xs text-zinc-200">${data.montage_final?.cta_overlay_fr || ""}</p><p class="text-xs text-zinc-400 mt-1">${data.montage_final?.notes_fr || ""}</p>`;
+}
+
+// BOOT
+(async () => {
+  try {
+    const res = await fetch("/api/auth/me");
+    if (res.ok) {
+      const data = await res.json();
+      showApp(data.user);
+    } else {
+      showAuth();
+    }
+  } catch {
+    showAuth();
+  }
+})();
+</script>
+</body>
+</html>

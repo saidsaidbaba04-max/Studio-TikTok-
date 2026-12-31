@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FruitStudio IA v4</title>
+  <title>FruitStudio IA v4.1</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body { background: radial-gradient(circle at top, #18100a 0%, #09090b 45%, #000000 100%); color: #fff; font-family: system-ui, -apple-system, sans-serif; }
@@ -17,7 +17,6 @@
 </head>
 <body class="min-h-screen antialiased">
 
-  <!-- TOAST -->
   <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-orange-500 text-black font-semibold text-sm shadow-lg"></div>
 
   <!-- AUTH SCREEN -->
@@ -27,7 +26,7 @@
         <div class="w-10 h-10 rounded-xl btn-orange flex items-center justify-center font-black text-black text-lg">F</div>
         <div>
           <h1 class="text-xl font-bold tracking-tight">FruitStudio IA</h1>
-          <p class="text-xs text-zinc-400">Studio vidéo 3D · v4.0</p>
+          <p class="text-xs text-zinc-400">Studio vidéo 3D · v4.1</p>
         </div>
       </div>
 
@@ -49,19 +48,19 @@
         <input id="regEmail" type="email" required placeholder="Email" class="input-dark w-full px-3.5 py-2.5 rounded-xl text-sm" />
         <input id="regPassword" type="password" minlength="6" required placeholder="Mot de passe (6+ caractères)" class="input-dark w-full px-3.5 py-2.5 rounded-xl text-sm" />
         <button type="submit" class="btn-orange w-full py-2.5 rounded-xl font-bold text-black text-sm">Créer mon compte</button>
-        <p class="text-xs text-zinc-400 text-center">Ton compte sera activé après validation de l'administrateur.</p>
+        <p class="text-xs text-zinc-400 text-center">Accès de 30 jours activé après validation de l'administrateur.</p>
       </form>
     </div>
   </div>
 
   <!-- MAIN APP -->
   <div id="appScreen" class="hidden min-h-screen flex flex-col">
-    <!-- TOP BAR -->
     <header class="sticky top-0 z-30 border-b border-white/10 bg-black/85 backdrop-blur px-3 sm:px-6 py-3">
       <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2.5">
           <div class="w-8 h-8 rounded-lg btn-orange flex items-center justify-center font-black text-black">F</div>
           <span class="font-bold text-base tracking-tight">FruitStudio <span class="text-orange-500">IA</span></span>
+          <span id="daysLeftBadge" class="hidden px-2 py-0.5 rounded-full text-[11px] font-bold"></span>
         </div>
 
         <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs">
@@ -78,7 +77,6 @@
       </div>
     </header>
 
-    <!-- CONTENT -->
     <main class="max-w-7xl w-full mx-auto px-3 sm:px-6 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 flex-1">
       <!-- LEFT PANEL -->
       <aside class="lg:col-span-4 space-y-4">
@@ -88,7 +86,6 @@
             <button id="btnSaveProject" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold border border-white/10">Sauver</button>
           </div>
 
-          <!-- VIDEO DROPZONE -->
           <label class="block border-2 border-dashed border-white/15 hover:border-orange-500/70 rounded-xl p-4 text-center cursor-pointer transition bg-zinc-950/60">
             <input id="videoInput" type="file" accept="video/mp4,video/quicktime,video/webm" class="hidden" />
             <div id="videoPlaceholder">
@@ -99,7 +96,6 @@
             <p id="videoName" class="hidden text-xs text-orange-400 mt-2 truncate"></p>
           </label>
 
-          <!-- FORMAT HD -->
           <div>
             <p class="text-xs font-semibold text-zinc-300 mb-2">Format vidéo HD</p>
             <div class="grid grid-cols-2 gap-2">
@@ -108,7 +104,6 @@
             </div>
           </div>
 
-          <!-- UNIVERS MULTI-CHECKBOX -->
           <div class="relative">
             <p class="text-xs font-semibold text-zinc-300 mb-2">Univers de personnages</p>
             <button type="button" id="universeToggleBtn" class="input-dark w-full px-3 py-2 rounded-xl text-sm text-left flex items-center justify-between">
@@ -126,7 +121,6 @@
             </div>
           </div>
 
-          <!-- LANGUE -->
           <div>
             <p class="text-xs font-semibold text-zinc-300 mb-2">Langue des dialogues (Grok)</p>
             <select id="languageSelect" class="input-dark w-full px-3 py-2 rounded-xl text-sm">
@@ -140,13 +134,11 @@
             <input id="customLangInput" type="text" placeholder="Précise la langue…" class="hidden input-dark w-full px-3 py-1.5 rounded-lg text-xs mt-2" />
           </div>
 
-          <!-- SWAPS -->
           <div>
             <p class="text-xs font-semibold text-zinc-300 mb-1.5">Remplacements (optionnel)</p>
             <input id="swapsInput" type="text" placeholder="Ex. Pomme → Poire (H), Cerise → Fraise (F)" class="input-dark w-full px-3 py-2 rounded-xl text-xs" />
           </div>
 
-          <!-- REPHRASE TOGGLE -->
           <label class="flex items-center justify-between cursor-pointer pt-1">
             <span class="text-xs font-medium text-zinc-200">Reformuler les paroles (100 % original)</span>
             <input id="rephraseToggle" type="checkbox" checked class="w-4 h-4 accent-orange-500" />
@@ -190,7 +182,7 @@
         <h2 class="font-bold text-base">Pool de 3 clés Gemini (BYOK)</h2>
         <button data-close="geminiModal" class="text-zinc-400 hover:text-white text-lg">✕</button>
       </div>
-      <p class="text-xs text-zinc-400">Stockées uniquement dans ton navigateur. Si une clé atteint son quota (429), l'appli bascule automatiquement sur la clé active suivante. <a href="https://aistudio.google.com/apikey" target="_blank" class="text-orange-400 underline">Créer une clé gratuite</a></p>
+      <p class="text-xs text-zinc-400">Stockées uniquement dans ton navigateur. Bascule automatique si quota (429) atteint. <a href="https://aistudio.google.com/apikey" target="_blank" class="text-orange-400 underline">Créer une clé gratuite</a></p>
       <div id="geminiSlots" class="space-y-2.5"></div>
       <div class="flex justify-end gap-2">
         <button data-close="geminiModal" class="px-4 py-2 rounded-xl bg-zinc-800 text-xs font-semibold">Fermer</button>
@@ -206,7 +198,7 @@
         <h2 class="font-bold text-base">Clé API Meta (optionnelle)</h2>
         <button data-close="metaModal" class="text-zinc-400 hover:text-white text-lg">✕</button>
       </div>
-      <p class="text-xs text-zinc-400">Permet d'utiliser le bouton <span class="text-orange-400 font-semibold">Générer (Meta)</span> (Muse Image 2 HD) directement sur chaque scène.</p>
+      <p class="text-xs text-zinc-400">Active le bouton <span class="text-orange-400 font-semibold">Générer (Meta)</span> (Muse Image 2 HD).</p>
       <input id="metaKeyInput" type="password" placeholder="MODEL_API_KEY" class="input-dark w-full px-3 py-2 rounded-xl text-sm" />
       <div class="flex justify-between gap-2">
         <button id="clearMetaBtn" class="px-3 py-2 rounded-xl bg-zinc-900 border border-white/10 text-xs text-zinc-300">Effacer</button>
@@ -227,14 +219,25 @@
     </div>
   </div>
 
-  <!-- MODAL: ADMIN -->
-  <div id="adminModal" class="hidden fixed inset-0 z-40 bg-black/75 flex items-center justify-center p-4">
+  <!-- MODAL: ADMIN (LOCKED BY SECRET CODE) -->
+  <div id="adminModal" class="hidden fixed inset-0 z-40 bg-black/80 flex items-center justify-center p-4">
     <div class="card w-full max-w-2xl rounded-2xl p-5 space-y-4 max-h-[85vh] overflow-y-auto">
       <div class="flex items-center justify-between">
         <h2 class="font-bold text-base">Panel Administrateur</h2>
         <button data-close="adminModal" class="text-zinc-400 hover:text-white text-lg">✕</button>
       </div>
-      <div id="adminUsersList" class="space-y-2"></div>
+
+      <!-- SECRET CODE LOCK -->
+      <div id="adminLockBox" class="space-y-3 p-4 rounded-xl bg-zinc-950 border border-orange-500/30">
+        <p class="text-xs text-zinc-300">Entre ton <span class="text-orange-400 font-bold">code secret Admin</span> pour déverrouiller la gestion des inscriptions et des jours J-30.</p>
+        <div id="adminLockErr" class="hidden text-xs text-red-300 bg-red-500/15 border border-red-500/40 rounded-lg p-2"></div>
+        <div class="flex gap-2">
+          <input id="adminCodeInput" type="password" placeholder="Code secret Admin" class="input-dark flex-1 px-3 py-2 rounded-xl text-sm" />
+          <button id="btnUnlockAdmin" class="btn-orange px-4 py-2 rounded-xl text-black text-xs font-bold">Déverrouiller</button>
+        </div>
+      </div>
+
+      <div id="adminUsersList" class="hidden space-y-2"></div>
     </div>
   </div>
 
@@ -245,6 +248,7 @@ let currentProjectId = null;
 let currentFormat = "tiktok_9_16";
 let currentResult = null;
 let selectedFile = null;
+let adminCode = sessionStorage.getItem("fs_admin_code") || "";
 
 function toast(msg) {
   const el = $("toast");
@@ -270,8 +274,7 @@ function getActiveGeminiKeys() {
 }
 
 function refreshKeyBadges() {
-  const count = getActiveGeminiKeys().length;
-  $("geminiCountBadge").textContent = `${count}/3`;
+  $("geminiCountBadge").textContent = `${getActiveGeminiKeys().length}/3`;
   const mk = (localStorage.getItem("fs_meta_key") || "").trim();
   $("metaBadge").textContent = mk ? "✓" : "off";
   $("metaBadge").className = mk ? "ml-1 text-emerald-400 font-bold" : "ml-1 text-zinc-400";
@@ -319,11 +322,31 @@ function getOutputLanguage() {
     : $("languageSelect").value;
 }
 
+function updateDaysBadge(user) {
+  const badge = $("daysLeftBadge");
+  if (user.role === "admin" || user.days_left === null || user.days_left === undefined) {
+    badge.classList.add("hidden");
+    return;
+  }
+  badge.classList.remove("hidden");
+  if (user.days_left <= 0) {
+    badge.textContent = "Expiré";
+    badge.className = "px-2 py-0.5 rounded-full text-[11px] font-bold bg-red-500/20 text-red-300 border border-red-500/40";
+  } else if (user.days_left <= 5) {
+    badge.textContent = `J-${user.days_left}`;
+    badge.className = "px-2 py-0.5 rounded-full text-[11px] font-bold bg-orange-500/20 text-orange-300 border border-orange-500/40";
+  } else {
+    badge.textContent = `J-${user.days_left}`;
+    badge.className = "px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40";
+  }
+}
+
 function showApp(user) {
   currentUser = user;
   $("authScreen").classList.add("hidden");
   $("appScreen").classList.remove("hidden");
   $("btnAdmin").classList.toggle("hidden", user.role !== "admin");
+  updateDaysBadge(user);
   refreshKeyBadges();
 }
 
@@ -339,7 +362,6 @@ function setAuthAlert(msg, ok = false) {
   el.className = `mb-4 p-3 rounded-xl text-sm ${ok ? "bg-emerald-500/15 border border-emerald-500/40 text-emerald-200" : "bg-red-500/15 border border-red-500/40 text-red-200"}`;
 }
 
-// AUTH TABS
 $("tabLogin").onclick = () => {
   $("loginForm").classList.remove("hidden");
   $("registerForm").classList.add("hidden");
@@ -382,10 +404,11 @@ $("registerForm").onsubmit = async (e) => {
 
 $("btnLogout").onclick = async () => {
   await fetch("/api/auth/logout", { method: "POST" });
+  sessionStorage.removeItem("fs_admin_code");
+  adminCode = "";
   showAuth();
 };
 
-// MODALS
 document.querySelectorAll("[data-close]").forEach((btn) => {
   btn.onclick = () => $(btn.dataset.close).classList.add("hidden");
 });
@@ -420,7 +443,6 @@ $("clearMetaBtn").onclick = () => {
   toast("Clé Meta effacée.");
 };
 
-// FORMAT & UNIVERS & LANG
 document.querySelectorAll(".format-btn").forEach((btn) => {
   btn.onclick = () => {
     currentFormat = btn.dataset.format;
@@ -449,7 +471,6 @@ $("languageSelect").onchange = () => {
   $("customLangInput").classList.toggle("hidden", $("languageSelect").value !== "Autre");
 };
 
-// VIDEO INPUT
 $("videoInput").onchange = (e) => {
   const file = e.target.files?.[0];
   if (!file) return;
@@ -469,7 +490,7 @@ async function loadProjects() {
   const list = data.projects || [];
   $("projectsList").innerHTML = list.length ? list.map((p) => `
     <div class="p-3 rounded-xl bg-zinc-950 border border-white/10 flex items-center justify-between gap-2">
-      <div class="min-w-0 cursor-pointer flex-1" onclick="openProject(${JSON.stringify(p).replace(/"/g, "&quot;")})">
+      <div class="min-w-0 cursor-pointer flex-1" onclick='openProject(${JSON.stringify(p).replace(/'/g, "&#39;")})'>
         <p class="text-sm font-semibold truncate">${p.title}</p>
         <p class="text-xs text-zinc-400">${p.platform_format === "youtube_16_9" ? "YouTube 16:9" : "TikTok 9:16"} · ${p.output_language}</p>
       </div>
@@ -526,29 +547,97 @@ async function saveCurrentProject(resultOverride = null) {
 }
 $("btnSaveProject").onclick = () => saveCurrentProject();
 
-// ADMIN
+// ADMIN (Protected by Secret Code)
 async function loadAdminUsers() {
-  const res = await fetch("/api/admin/users");
+  $("adminLockErr").classList.add("hidden");
+  const res = await fetch("/api/admin/users", {
+    headers: { "X-Admin-Code": adminCode },
+  });
   const data = await res.json();
-  $("adminUsersList").innerHTML = (data.users || []).map((u) => `
-    <div class="p-3 rounded-xl bg-zinc-950 border border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
-      <div>
-        <p class="font-bold text-white">${u.name} <span class="text-zinc-400">(${u.email})</span></p>
-        <p class="mt-0.5 ${u.status === "approved" ? "text-emerald-400" : u.status === "blocked" ? "text-red-400" : "text-orange-400"}">Statut : ${u.status}</p>
+  if (!res.ok) {
+    adminCode = "";
+    sessionStorage.removeItem("fs_admin_code");
+    $("adminUsersList").classList.add("hidden");
+    $("adminLockBox").classList.remove("hidden");
+    $("adminLockErr").textContent = data.detail || "Code secret invalide.";
+    $("adminLockErr").classList.remove("hidden");
+    return false;
+  }
+  $("adminLockBox").classList.add("hidden");
+  $("adminUsersList").classList.remove("hidden");
+  $("adminUsersList").innerHTML = (data.users || []).map((u) => {
+    const dayTag = u.role === "admin"
+      ? '<span class="text-orange-300 font-bold">ADMIN (illimité)</span>'
+      : (u.days_left === null ? "En attente" : (u.days_left <= 0 ? '<span class="text-red-400 font-bold">Expiré (J-0)</span>' : `<span class="text-emerald-400 font-bold">J-${u.days_left}</span>`));
+    return `
+      <div class="p-3 rounded-xl bg-zinc-950 border border-white/10 space-y-2 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p class="font-bold text-white">${u.name} <span class="text-zinc-400">(${u.email})</span></p>
+            <p class="mt-0.5 text-zinc-400">Statut : <span class="text-white font-semibold">${u.status}</span> · ${dayTag}</p>
+          </div>
+        </div>
+        ${u.role !== "admin" ? `
+        <div class="flex flex-wrap gap-1.5 pt-1">
+          <button onclick="setUserStatus(${u.id},'approved')" class="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 font-semibold">Approuver (J-30)</button>
+          <button onclick="extendUserDays(${u.id},7)" class="px-2.5 py-1 rounded-lg bg-orange-500/20 text-orange-300 font-semibold">+7 j</button>
+          <button onclick="extendUserDays(${u.id},30)" class="px-2.5 py-1 rounded-lg bg-orange-500/20 text-orange-300 font-semibold">+30 j</button>
+          <button onclick="extendUserDays(${u.id},90)" class="px-2.5 py-1 rounded-lg bg-orange-500/20 text-orange-300 font-semibold">+90 j</button>
+          <button onclick="setUserStatus(${u.id},'blocked')" class="px-2.5 py-1 rounded-lg bg-zinc-800 text-zinc-300 font-semibold">Bloquer</button>
+          <button onclick="deleteAdminUser(${u.id})" class="px-2.5 py-1 rounded-lg bg-red-500/20 text-red-300 font-semibold">Suppr</button>
+        </div>` : ""}
       </div>
-      <div class="flex gap-1.5">
-        <button onclick="setUserStatus(${u.id},'approved')" class="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 font-semibold">Approuver</button>
-        <button onclick="setUserStatus(${u.id},'blocked')" class="px-2.5 py-1 rounded-lg bg-red-500/20 text-red-300 font-semibold">Bloquer</button>
-      </div>
-    </div>
-  `).join("");
+    `;
+  }).join("");
+  return true;
 }
+
 window.setUserStatus = async (id, status) => {
-  await fetch(`/api/admin/users/${id}/status`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }) });
-  loadAdminUsers();
-  toast("Statut mis à jour.");
+  const res = await fetch(`/api/admin/users/${id}/status`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Admin-Code": adminCode },
+    body: JSON.stringify({ status }),
+  });
+  if (res.ok) { loadAdminUsers(); toast("Statut mis à jour."); }
 };
-$("btnAdmin").onclick = () => { loadAdminUsers(); $("adminModal").classList.remove("hidden"); };
+
+window.extendUserDays = async (id, days) => {
+  const res = await fetch(`/api/admin/users/${id}/extend`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Admin-Code": adminCode },
+    body: JSON.stringify({ days }),
+  });
+  if (res.ok) { loadAdminUsers(); toast(`+${days} jours ajoutés !`); }
+};
+
+window.deleteAdminUser = async (id) => {
+  const res = await fetch(`/api/admin/users/${id}`, {
+    method: "DELETE",
+    headers: { "X-Admin-Code": adminCode },
+  });
+  if (res.ok) { loadAdminUsers(); toast("Compte supprimé."); }
+};
+
+$("btnUnlockAdmin").onclick = async () => {
+  adminCode = $("adminCodeInput").value.trim();
+  if (!adminCode) return;
+  const ok = await loadAdminUsers();
+  if (ok) {
+    sessionStorage.setItem("fs_admin_code", adminCode);
+    $("adminCodeInput").value = "";
+  }
+};
+
+$("btnAdmin").onclick = () => {
+  $("adminModal").classList.remove("hidden");
+  if (adminCode) {
+    loadAdminUsers();
+  } else {
+    $("adminUsersList").classList.add("hidden");
+    $("adminLockBox").classList.remove("hidden");
+    $("adminLockErr").classList.add("hidden");
+  }
+};
 
 // ANALYZE
 $("btnAnalyze").onclick = async () => {
@@ -657,7 +746,6 @@ function renderResult(data) {
   $("montageCard").innerHTML = `<p class="text-xs font-bold text-orange-400 mb-1">Montage final (CapCut / TikTok)</p><p class="text-xs text-zinc-200">${data.montage_final?.cta_overlay_fr || ""}</p><p class="text-xs text-zinc-400 mt-1">${data.montage_final?.notes_fr || ""}</p>`;
 }
 
-// BOOT
 (async () => {
   try {
     const res = await fetch("/api/auth/me");

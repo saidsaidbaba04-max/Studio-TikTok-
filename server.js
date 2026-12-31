@@ -19,6 +19,7 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT || 8000);
 const DATABASE_URL = (process.env.DATABASE_URL || "").trim();
 const JWT_SECRET = (process.env.JWT_SECRET || "").trim() || crypto.randomBytes(32).toString("hex");
+const ADMIN_ACCESS_CODE = (process.env.ADMIN_ACCESS_CODE || "").trim();
 const GEMINI_MODEL = (process.env.GEMINI_MODEL || "gemini-2.5-flash").trim();
 const META_IMAGES_ENDPOINT = "https://api.meta.ai/v1/images/generations";
 const META_IMAGE_MODEL = "muse-image-2.0";
@@ -136,8 +137,10 @@ async function initDb() {
       password_hash TEXT NOT NULL,
       role TEXT NOT NULL DEFAULT 'user',
       status TEXT NOT NULL DEFAULT 'pending',
+      expires_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ DEFAULT NOW()
     );
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
     CREATE TABLE IF NOT EXISTS projects (
       id SERIAL PRIMARY KEY,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -159,7 +162,7 @@ async function initDb() {
     if (existing.rowCount === 0) {
       const hash = await bcrypt.hash(adminPassword, 10);
       await pool.query(
-        "INSERT INTO users (name, email, password_hash, role, status) VALUES ($1, $2, $3, 'admin', 'approved')",
+        "INSERT INTO users (name, email, password_hash, role, status, expires_at) VALUES ($1, $2, $3, 'admin', 'approved', NULL)",
         ["Admin", adminEmail, hash]
       );
       console.log("[FruitStudio] Compte admin créé.");
@@ -168,6 +171,39 @@ async function initDb() {
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
+
+function computeDaysLeft(user) {
+  if (user.role === "admin" || !user.expires_at) return null;
+  const diffMs = new Date(user.expires_at).getTime() - Date.now();
+  return Math.max(0, Math.ceil(diffMs / 86_400_000));
+}
+
+function isExpired(user) {
+  if (user.role === "admin") return false;
+  if (!user.expires_at) return false;
+  return new Date(user.expires_at).getTime() <= Date.now();
+}
+
+function serializeUser(user) {
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    status: user.status,
+    expires_at: user.expires_at || null,
+    days_left: computeDaysLeft(user),
+    expired: isExpired(user),
+    created_at: user.created_at,
+  };
+}
+
+function safeEqual(a, b) {
+  const ba = Buffer.from(String(a || ""));
+  const bb = Buffer.from(String(b || ""));
+  if (ba.length !== bb.length || ba.length === 0) return false;
+  return crypto.timingSafeEqual(ba, bb);
+}
 
 function scrubSecrets(text, secrets) {
   let out = String(text || "");
@@ -205,13 +241,16 @@ async function requireAuth(req, res, next) {
     if (!token) return res.status(401).json({ detail: "Connexion requise." });
     const payload = jwt.verify(token, JWT_SECRET);
     const { rows } = await pool.query(
-      "SELECT id, name, email, role, status FROM users WHERE id = $1",
+      "SELECT id, name, email, role, status, expires_at, created_at FROM users WHERE id = $1",
       [payload.sub]
     );
     if (!rows.length) return res.status(401).json({ detail: "Session invalide." });
     const user = rows[0];
     if (user.status !== "approved") return res.status(403).json({ detail: "Compte non approuvé ou bloqué." });
-    req.user = user;
+    if (isExpired(user)) {
+      return res.status(403).json({ detail: "Ton accès de 30 jours a expiré. Contacte l'administrateur pour renouveler." });
+    }
+    req.user = serializeUser(user);
     next();
   } catch {
     return res.status(401).json({ detail: "Session expirée, reconnecte-toi." });
@@ -220,6 +259,13 @@ async function requireAuth(req, res, next) {
 
 function requireAdmin(req, res, next) {
   if (req.user?.role !== "admin") return res.status(403).json({ detail: "Accès réservé à l'administrateur." });
+  if (!ADMIN_ACCESS_CODE) {
+    return res.status(503).json({ detail: "ADMIN_ACCESS_CODE manquant dans les variables Render." });
+  }
+  const code = String(req.headers["x-admin-code"] || "").trim();
+  if (!safeEqual(code, ADMIN_ACCESS_CODE)) {
+    return res.status(403).json({ detail: "Code secret administrateur invalide." });
+  }
   next();
 }
 
@@ -287,16 +333,13 @@ app.get("/", (_req, res) => {
 app.get("/health", (_req, res) => {
   res.json({
     status: "ok",
-    version: "4.0.0-node",
+    version: "4.1.0-node",
     db_configured: Boolean(pool),
+    admin_code_configured: Boolean(ADMIN_ACCESS_CODE),
     auto_ping_enabled: Boolean(process.env.RENDER_EXTERNAL_URL),
     byok_supported: true,
     meta_image_supported: true,
     model: GEMINI_MODEL,
-    supported_formats: {
-      tiktok_9_16: PLATFORM_FORMATS.tiktok_9_16.meta_size,
-      youtube_16_9: PLATFORM_FORMATS.youtube_16_9.meta_size,
-    },
   });
 });
 
@@ -338,6 +381,9 @@ app.post("/api/auth/login", requireDb, async (req, res) => {
   if (user.status === "blocked") {
     return res.status(403).json({ detail: "Ton compte a été bloqué par l'administrateur." });
   }
+  if (isExpired(user)) {
+    return res.status(403).json({ detail: "Ton accès de 30 jours a expiré. Contacte l'administrateur pour renouveler." });
+  }
   const token = signToken(user);
   res.cookie(SESSION_COOKIE, token, {
     httpOnly: true,
@@ -345,7 +391,7 @@ app.post("/api/auth/login", requireDb, async (req, res) => {
     secure: process.env.NODE_ENV === "production",
     maxAge: 14 * 86400 * 1000,
   });
-  return res.json({ user: { id: user.id, name: user.name, email: user.email, role: user.role, status: user.status } });
+  return res.json({ user: serializeUser(user) });
 });
 
 app.post("/api/auth/logout", (_req, res) => {
@@ -357,13 +403,13 @@ app.get("/api/auth/me", requireDb, requireAuth, (req, res) => {
   return res.json({ user: req.user });
 });
 
-// ─── Admin Panel Routes ──────────────────────────────────────────────────────
+// ─── Admin Panel Routes (protected by ADMIN_ACCESS_CODE) ─────────────────────
 
 app.get("/api/admin/users", requireDb, requireAuth, requireAdmin, async (_req, res) => {
   const { rows } = await pool.query(
-    "SELECT id, name, email, role, status, created_at FROM users ORDER BY created_at DESC"
+    "SELECT id, name, email, role, status, expires_at, created_at FROM users ORDER BY created_at DESC"
   );
-  return res.json({ users: rows });
+  return res.json({ users: rows.map(serializeUser) });
 });
 
 app.post("/api/admin/users/:id/status", requireDb, requireAuth, requireAdmin, async (req, res) => {
@@ -372,12 +418,39 @@ app.post("/api/admin/users/:id/status", requireDb, requireAuth, requireAdmin, as
     return res.status(400).json({ detail: "Statut invalide." });
   }
   const id = Number(req.params.id);
+  let rows;
+  if (status === "approved") {
+    ({ rows } = await pool.query(
+      `UPDATE users
+       SET status = 'approved',
+           expires_at = CASE WHEN expires_at IS NULL OR expires_at <= NOW() THEN NOW() + interval '30 days' ELSE expires_at END
+       WHERE id = $1
+       RETURNING id, name, email, role, status, expires_at, created_at`,
+      [id]
+    ));
+  } else {
+    ({ rows } = await pool.query(
+      "UPDATE users SET status = $1 WHERE id = $2 RETURNING id, name, email, role, status, expires_at, created_at",
+      [status, id]
+    ));
+  }
+  if (!rows.length) return res.status(404).json({ detail: "Utilisateur introuvable." });
+  return res.json({ user: serializeUser(rows[0]) });
+});
+
+app.post("/api/admin/users/:id/extend", requireDb, requireAuth, requireAdmin, async (req, res) => {
+  const id = Number(req.params.id);
+  const days = Math.max(1, Math.min(3650, Number(req.body?.days || 30)));
   const { rows } = await pool.query(
-    "UPDATE users SET status = $1 WHERE id = $2 RETURNING id, name, email, role, status",
-    [status, id]
+    `UPDATE users
+     SET status = 'approved',
+         expires_at = GREATEST(COALESCE(expires_at, NOW()), NOW()) + ($1 || ' days')::interval
+     WHERE id = $2
+     RETURNING id, name, email, role, status, expires_at, created_at`,
+    [String(days), id]
   );
   if (!rows.length) return res.status(404).json({ detail: "Utilisateur introuvable." });
-  return res.json({ user: rows[0] });
+  return res.json({ user: serializeUser(rows[0]) });
 });
 
 app.delete("/api/admin/users/:id", requireDb, requireAuth, requireAdmin, async (req, res) => {
@@ -387,7 +460,7 @@ app.delete("/api/admin/users/:id", requireDb, requireAuth, requireAdmin, async (
   return res.json({ ok: true });
 });
 
-// ─── Multi-Projects CRUD (strictement isolé par user_id) ─────────────────────
+// ─── Multi-Projects CRUD ─────────────────────────────────────────────────────
 
 app.get("/api/projects", requireDb, requireAuth, async (req, res) => {
   const { rows } = await pool.query(
@@ -447,21 +520,12 @@ app.delete("/api/projects/:id", requireDb, requireAuth, async (req, res) => {
 app.post("/api/analyze", requireDb, requireAuth, upload.single("video"), async (req, res) => {
   const tmpPath = req.file?.path;
   const keys = resolveGeminiKeys(req);
+  const cleanupLocal = () => { if (tmpPath && fs.existsSync(tmpPath)) fsp.unlink(tmpPath).catch(() => {}); };
 
-  const cleanupLocal = () => {
-    if (tmpPath && fs.existsSync(tmpPath)) {
-      fsp.unlink(tmpPath).catch(() => {});
-    }
-  };
-
-  if (!req.file) {
-    return res.status(400).json({ detail: "Importe d'abord une vidéo MP4." });
-  }
+  if (!req.file) return res.status(400).json({ detail: "Importe d'abord une vidéo MP4." });
   if (!keys.length) {
     cleanupLocal();
-    return res.status(400).json({
-      detail: "Ajoute au moins une clé API Gemini active dans les réglages (https://aistudio.google.com/apikey).",
-    });
+    return res.status(400).json({ detail: "Ajoute au moins une clé API Gemini active dans les réglages (https://aistudio.google.com/apikey)." });
   }
 
   const fmt = resolveFormat(req.body?.platform_format);
@@ -489,10 +553,7 @@ app.post("/api/analyze", requireDb, requireAuth, upload.single("video"), async (
       const ai = new GoogleGenAI({ apiKey });
       let uploadedFile = null;
       try {
-        uploadedFile = await ai.files.upload({
-          file: tmpPath,
-          config: { mimeType: req.file.mimetype || "video/mp4" },
-        });
+        uploadedFile = await ai.files.upload({ file: tmpPath, config: { mimeType: req.file.mimetype || "video/mp4" } });
         const started = Date.now();
         while (uploadedFile.state === "PROCESSING") {
           if (Date.now() - started > 180_000) throw new Error("Traitement vidéo trop long (timeout).");
@@ -504,13 +565,8 @@ app.post("/api/analyze", requireDb, requireAuth, upload.single("video"), async (
         const response = await ai.models.generateContent({
           model: GEMINI_MODEL,
           contents: [uploadedFile, userPrompt],
-          config: {
-            systemInstruction: SYSTEM_PROMPT,
-            responseMimeType: "application/json",
-            responseSchema: ANALYSIS_SCHEMA,
-          },
+          config: { systemInstruction: SYSTEM_PROMPT, responseMimeType: "application/json", responseSchema: ANALYSIS_SCHEMA },
         });
-
         const result = JSON.parse(response.text);
         result.platform_format = fmt.key;
         result.output_language = outputLanguage;
@@ -519,21 +575,13 @@ app.post("/api/analyze", requireDb, requireAuth, upload.single("video"), async (
         return res.json(result);
       } catch (err) {
         lastErr = err;
-        if (isQuotaError(err) && i < keys.length - 1) {
-          console.warn(`[FruitStudio] Clé ${i + 1} saturée (429), bascule auto sur Clé ${i + 2}.`);
-          continue;
-        }
+        if (isQuotaError(err) && i < keys.length - 1) continue;
         break;
       } finally {
-        if (uploadedFile?.name) {
-          ai.files.delete({ name: uploadedFile.name }).catch(() => {});
-        }
+        if (uploadedFile?.name) ai.files.delete({ name: uploadedFile.name }).catch(() => {});
       }
     }
-    const safeMsg = scrubSecrets(lastErr?.message || String(lastErr), keys);
-    return res.status(isQuotaError(lastErr) ? 429 : 502).json({
-      detail: `Erreur Gemini : ${safeMsg}`,
-    });
+    return res.status(isQuotaError(lastErr) ? 429 : 502).json({ detail: `Erreur Gemini : ${scrubSecrets(lastErr?.message || String(lastErr), keys)}` });
   } finally {
     cleanupLocal();
   }
@@ -543,9 +591,7 @@ app.post("/api/analyze", requireDb, requireAuth, upload.single("video"), async (
 
 app.post("/api/generate-image", requireDb, requireAuth, async (req, res) => {
   const metaKey = String(req.headers["x-meta-api-key"] || process.env.META_API_KEY || "").trim();
-  if (!metaKey) {
-    return res.status(400).json({ detail: "Ajoute ta clé API Meta dans les réglages pour générer les images automatiquement." });
-  }
+  if (!metaKey) return res.status(400).json({ detail: "Ajoute ta clé API Meta dans les réglages pour générer les images automatiquement." });
   const prompt = String(req.body?.prompt || "").trim();
   if (!prompt) return res.status(400).json({ detail: "Prompt image manquant." });
   const fmt = resolveFormat(req.body?.platform_format);
@@ -556,10 +602,7 @@ app.post("/api/generate-image", requireDb, requireAuth, async (req, res) => {
       headers: { Authorization: `Bearer ${metaKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({ model: META_IMAGE_MODEL, prompt, size: fmt.meta_size, n: 1, response_format: "b64_json" }),
     });
-    if (!resp.ok) {
-      const errTxt = scrubSecrets((await resp.text()).slice(0, 300), [metaKey]);
-      return res.status(502).json({ detail: `Erreur API Meta (${resp.status}) : ${errTxt}` });
-    }
+    if (!resp.ok) return res.status(502).json({ detail: `Erreur API Meta (${resp.status}) : ${scrubSecrets((await resp.text()).slice(0, 300), [metaKey])}` });
     const data = await resp.json();
     const first = (data?.data || [])[0];
     const image_data_url = first?.b64_json ? `data:image/png;base64,${first.b64_json}` : first?.url;
@@ -575,12 +618,9 @@ app.post("/api/generate-image", requireDb, requireAuth, async (req, res) => {
 initDb().catch((err) => console.error("[FruitStudio] Erreur init DB :", err.message));
 
 app.listen(PORT, "0.0.0.0", () => {
-  console.log(`[FruitStudio IA v4.0-node] Port ${PORT}`);
+  console.log(`[FruitStudio IA v4.1-node] Port ${PORT}`);
   const renderUrl = (process.env.RENDER_EXTERNAL_URL || "").trim().replace(/\/$/, "");
   if (renderUrl) {
-    console.log(`[FruitStudio] Auto-ping 5 min -> ${renderUrl}/health`);
-    setInterval(() => {
-      fetch(`${renderUrl}/health`).catch(() => {});
-    }, KEEP_ALIVE_MS);
+    setInterval(() => { fetch(`${renderUrl}/health`).catch(() => {}); }, KEEP_ALIVE_MS);
   }
 });

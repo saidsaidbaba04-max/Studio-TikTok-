@@ -1,0 +1,586 @@
+import "dotenv/config";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import fsp from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import bcrypt from "bcryptjs";
+import express from "express";
+import jwt from "jsonwebtoken";
+import multer from "multer";
+import pg from "pg";
+import { GoogleGenAI, Type } from "@google/genai";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const PORT = Number(process.env.PORT || 8000);
+const DATABASE_URL = (process.env.DATABASE_URL || "").trim();
+const JWT_SECRET = (process.env.JWT_SECRET || "").trim() || crypto.randomBytes(32).toString("hex");
+const GEMINI_MODEL = (process.env.GEMINI_MODEL || "gemini-2.5-flash").trim();
+const META_IMAGES_ENDPOINT = "https://api.meta.ai/v1/images/generations";
+const META_IMAGE_MODEL = "muse-image-2.0";
+const SESSION_COOKIE = "fs_session";
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+const KEEP_ALIVE_MS = 300_000;
+
+const PLATFORM_FORMATS = {
+  tiktok_9_16: {
+    key: "tiktok_9_16",
+    aspect_ratio: "9:16",
+    meta_size: "1088x1920",
+    framing_en: "vertical 9:16 portrait mobile composition (1080x1920 HD), clean headroom and bottom space",
+  },
+  youtube_16_9: {
+    key: "youtube_16_9",
+    aspect_ratio: "16:9",
+    meta_size: "1920x1088",
+    framing_en: "horizontal widescreen 16:9 cinematic YouTube composition (1920x1080 HD), rich depth and staging",
+  },
+};
+
+const CHARACTER_UNIVERSES = {
+  auto: "Automatically choose the best 3D character universe matching the source video.",
+  fruits_realistic: "Hyper-detailed semi-realistic 3D anthropomorphic fruits with organic peel pores, speckles, wrinkles, stems, sculpted expressive faces fused into the peel, and realistic clothing (no brand logos).",
+  fruits_crystal: "Faceted translucent 3D crystal/gemstone fruits with realistic light refraction, carved expressive faces, and tailored logo-free outfits.",
+  cockroaches_3d: "Anthropomorphic 3D cockroaches/insects with glossy brown chitin exoskeleton, expressive antennae, lively eyes/mouths, and crisp comedic uniforms or outfits (no brand logos).",
+  humans_cartoon: "Pixar-style expressive 3D cartoon humans with stylized proportions, lively eyes, curly/detailed hair, knit/cotton fabrics, and warm cinematic lighting.",
+  humans_realistic: "Semi-realistic emotional 3D humans with authentic skin grain, beard/hair fibers, micro-expressions, realistic fabrics, and warm dramatic lighting.",
+};
+
+const SYSTEM_PROMPT = `You are FruitStudio IA V4.0, a cinematic 3D video director and prompt engineer.
+Analyze BOTH video visuals and audio track (speech in ANY source language, cuts, timing, tone, SFX) of the attached MP4 and return strictly valid JSON.
+RULES:
+1. Match real source scene durations (NEVER force 10s; 10.0s is strictly the ceiling, split longer beats cleanly).
+2. Follow requested character_universes (mix multiple universes naturally when several are checked) and remove ALL trademarked brand names/logos. Never forbid human-like expressive faces on fruits.
+3. Explicitly include the requested aspect ratio framing (9:16 vertical OR 16:9 widescreen) in every image_prompt_en and animation_prompt_en.
+4. Translate and output all spoken dialogue in the requested output_language (rewrite with 100% original wording if rephrase is ON, max 15-22 words per 10s scene).
+5. Repeat FULL verbatim Character Visual String, Voice Profile (gender, age, target language + timbre), and Location & Lighting Lock inside every scene prompt where present.
+6. Grok strict speaker lock: 1 speaker -> "ONLY [Name] ([voice profile]) speaks. All others stay silent with closed mouths." 2+ speakers -> timestamp sequentially so two mouths never move at once.
+7. End every animation prompt with "No background music, ambient room tone only." plus subtle SFX. Never request burned-in text, subtitles, or watermarks. Put end-screen CTA only in montage_final.
+8. Negative rules: no extra limbs/fingers, no plastic flat cartoon look, no text, no watermarks.`;
+
+const ANALYSIS_SCHEMA = {
+  type: Type.OBJECT,
+  required: ["title", "platform_format", "locked_bible", "scenes", "montage_final"],
+  properties: {
+    title: { type: Type.STRING },
+    platform_format: { type: Type.STRING },
+    source_language_detected: { type: Type.STRING },
+    output_language: { type: Type.STRING },
+    locked_bible: {
+      type: Type.OBJECT,
+      required: ["characters", "location_lock_en"],
+      properties: {
+        characters: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            required: ["name", "gender_fr", "summary_fr", "visual_string_en", "voice_profile_en"],
+            properties: {
+              name: { type: Type.STRING },
+              gender_fr: { type: Type.STRING },
+              summary_fr: { type: Type.STRING },
+              visual_string_en: { type: Type.STRING },
+              voice_profile_en: { type: Type.STRING },
+            },
+          },
+        },
+        location_lock_en: { type: Type.STRING },
+      },
+    },
+    scenes: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        required: ["scene_number", "title_fr", "duration_sec", "context_fr", "image_prompt_en", "animation_prompt_en"],
+        properties: {
+          scene_number: { type: Type.INTEGER },
+          title_fr: { type: Type.STRING },
+          duration_sec: { type: Type.NUMBER },
+          context_fr: { type: Type.STRING },
+          image_prompt_en: { type: Type.STRING },
+          animation_prompt_en: { type: Type.STRING },
+        },
+      },
+    },
+    montage_final: {
+      type: Type.OBJECT,
+      required: ["cta_overlay_fr", "notes_fr"],
+      properties: {
+        cta_overlay_fr: { type: Type.STRING },
+        notes_fr: { type: Type.STRING },
+      },
+    },
+  },
+};
+
+// ─── PostgreSQL Pool & Auto-Init ─────────────────────────────────────────────
+
+const pool = DATABASE_URL
+  ? new pg.Pool({
+      connectionString: DATABASE_URL,
+      ssl: DATABASE_URL.includes("localhost") || DATABASE_URL.includes("127.0.0.1") ? false : { rejectUnauthorized: false },
+    })
+  : null;
+
+async function initDb() {
+  if (!pool) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id SERIAL PRIMARY KEY,
+      name TEXT NOT NULL,
+      email TEXT UNIQUE NOT NULL,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'user',
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS projects (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      platform_format TEXT NOT NULL DEFAULT 'tiktok_9_16',
+      character_universes JSONB NOT NULL DEFAULT '["auto"]'::jsonb,
+      output_language TEXT NOT NULL DEFAULT 'Français',
+      rephrase_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      result_json JSONB,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+  `);
+
+  const adminEmail = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
+  const adminPassword = (process.env.ADMIN_PASSWORD || "").trim();
+  if (adminEmail && adminPassword) {
+    const existing = await pool.query("SELECT id FROM users WHERE email = $1", [adminEmail]);
+    if (existing.rowCount === 0) {
+      const hash = await bcrypt.hash(adminPassword, 10);
+      await pool.query(
+        "INSERT INTO users (name, email, password_hash, role, status) VALUES ($1, $2, $3, 'admin', 'approved')",
+        ["Admin", adminEmail, hash]
+      );
+      console.log("[FruitStudio] Compte admin créé.");
+    }
+  }
+}
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+
+function scrubSecrets(text, secrets) {
+  let out = String(text || "");
+  for (const s of secrets) {
+    if (s && s.length > 6) out = out.split(s).join("***");
+  }
+  return out;
+}
+
+function parseCookies(req) {
+  const raw = req.headers.cookie || "";
+  const map = {};
+  for (const part of raw.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx > 0) map[part.slice(0, idx).trim()] = decodeURIComponent(part.slice(idx + 1).trim());
+  }
+  return map;
+}
+
+function signToken(user) {
+  return jwt.sign({ sub: user.id, role: user.role, email: user.email }, JWT_SECRET, { expiresIn: "14d" });
+}
+
+function requireDb(_req, res, next) {
+  if (!pool) return res.status(503).json({ detail: "Base PostgreSQL non configurée (DATABASE_URL manquant)." });
+  next();
+}
+
+async function requireAuth(req, res, next) {
+  try {
+    const bearer = (req.headers.authorization || "").startsWith("Bearer ")
+      ? req.headers.authorization.slice(7).trim()
+      : "";
+    const token = parseCookies(req)[SESSION_COOKIE] || bearer;
+    if (!token) return res.status(401).json({ detail: "Connexion requise." });
+    const payload = jwt.verify(token, JWT_SECRET);
+    const { rows } = await pool.query(
+      "SELECT id, name, email, role, status FROM users WHERE id = $1",
+      [payload.sub]
+    );
+    if (!rows.length) return res.status(401).json({ detail: "Session invalide." });
+    const user = rows[0];
+    if (user.status !== "approved") return res.status(403).json({ detail: "Compte non approuvé ou bloqué." });
+    req.user = user;
+    next();
+  } catch {
+    return res.status(401).json({ detail: "Session expirée, reconnecte-toi." });
+  }
+}
+
+function requireAdmin(req, res, next) {
+  if (req.user?.role !== "admin") return res.status(403).json({ detail: "Accès réservé à l'administrateur." });
+  next();
+}
+
+function resolveGeminiKeys(req) {
+  const keys = [];
+  const rawPool = req.headers["x-gemini-api-keys"];
+  if (rawPool) {
+    try {
+      const parsed = JSON.parse(String(rawPool));
+      if (Array.isArray(parsed)) {
+        for (const k of parsed) {
+          const clean = String(k || "").trim();
+          if (clean && !keys.includes(clean)) keys.push(clean);
+        }
+      }
+    } catch {}
+  }
+  const single = String(req.headers["x-gemini-api-key"] || "").trim();
+  if (single && !keys.includes(single)) keys.push(single);
+  const envKey = String(process.env.GEMINI_API_KEY || "").trim();
+  if (!keys.length && envKey) keys.push(envKey);
+  return keys;
+}
+
+function isQuotaError(err) {
+  const msg = String(err?.message || err || "").toLowerCase();
+  const status = Number(err?.status || err?.code || 0);
+  return status === 429 || msg.includes("429") || msg.includes("quota") || msg.includes("resource_exhausted") || msg.includes("rate limit");
+}
+
+function resolveFormat(key) {
+  return PLATFORM_FORMATS[key] || PLATFORM_FORMATS.tiktok_9_16;
+}
+
+function buildUniverseText(rawList, customText) {
+  let list = [];
+  try {
+    list = Array.isArray(rawList) ? rawList : JSON.parse(rawList || '["auto"]');
+  } catch {
+    list = ["auto"];
+  }
+  const parts = [];
+  for (const k of list) {
+    if (k === "custom" && customText) parts.push(`Custom: ${customText}`);
+    else if (CHARACTER_UNIVERSES[k]) parts.push(`${k}: ${CHARACTER_UNIVERSES[k]}`);
+  }
+  if (customText && !parts.some((p) => p.startsWith("Custom:"))) parts.push(`Custom: ${customText}`);
+  return parts.length ? parts.join("\n- ") : CHARACTER_UNIVERSES.auto;
+}
+
+// ─── Express App ─────────────────────────────────────────────────────────────
+
+const app = express();
+app.use(express.json({ limit: "15mb" }));
+
+const upload = multer({
+  dest: os.tmpdir(),
+  limits: { fileSize: MAX_UPLOAD_BYTES },
+});
+
+app.get("/", (_req, res) => {
+  res.sendFile(path.join(__dirname, "index.html"));
+});
+
+app.get("/health", (_req, res) => {
+  res.json({
+    status: "ok",
+    version: "4.0.0-node",
+    db_configured: Boolean(pool),
+    auto_ping_enabled: Boolean(process.env.RENDER_EXTERNAL_URL),
+    byok_supported: true,
+    meta_image_supported: true,
+    model: GEMINI_MODEL,
+    supported_formats: {
+      tiktok_9_16: PLATFORM_FORMATS.tiktok_9_16.meta_size,
+      youtube_16_9: PLATFORM_FORMATS.youtube_16_9.meta_size,
+    },
+  });
+});
+
+// ─── Auth Routes ─────────────────────────────────────────────────────────────
+
+app.post("/api/auth/register", requireDb, async (req, res) => {
+  const name = String(req.body?.name || "").trim();
+  const email = String(req.body?.email || "").trim().toLowerCase();
+  const password = String(req.body?.password || "");
+  if (!name || !email || password.length < 6) {
+    return res.status(400).json({ detail: "Nom, email valide et mot de passe (6+ caractères) requis." });
+  }
+  try {
+    const hash = await bcrypt.hash(password, 10);
+    await pool.query(
+      "INSERT INTO users (name, email, password_hash, role, status) VALUES ($1, $2, $3, 'user', 'pending')",
+      [name, email, hash]
+    );
+    return res.status(201).json({
+      message: "Compte créé ! En attente de validation par l'administrateur.",
+    });
+  } catch (err) {
+    if (err.code === "23505") return res.status(409).json({ detail: "Cet email est déjà utilisé." });
+    return res.status(500).json({ detail: "Erreur création du compte." });
+  }
+});
+
+app.post("/api/auth/login", requireDb, async (req, res) => {
+  const email = String(req.body?.email || "").trim().toLowerCase();
+  const password = String(req.body?.password || "");
+  const { rows } = await pool.query("SELECT * FROM users WHERE email = $1", [email]);
+  if (!rows.length || !(await bcrypt.compare(password, rows[0].password_hash))) {
+    return res.status(401).json({ detail: "Email ou mot de passe incorrect." });
+  }
+  const user = rows[0];
+  if (user.status === "pending") {
+    return res.status(403).json({ detail: "Ton compte est en attente de validation par l'administrateur." });
+  }
+  if (user.status === "blocked") {
+    return res.status(403).json({ detail: "Ton compte a été bloqué par l'administrateur." });
+  }
+  const token = signToken(user);
+  res.cookie(SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    maxAge: 14 * 86400 * 1000,
+  });
+  return res.json({ user: { id: user.id, name: user.name, email: user.email, role: user.role, status: user.status } });
+});
+
+app.post("/api/auth/logout", (_req, res) => {
+  res.clearCookie(SESSION_COOKIE);
+  return res.json({ ok: true });
+});
+
+app.get("/api/auth/me", requireDb, requireAuth, (req, res) => {
+  return res.json({ user: req.user });
+});
+
+// ─── Admin Panel Routes ──────────────────────────────────────────────────────
+
+app.get("/api/admin/users", requireDb, requireAuth, requireAdmin, async (_req, res) => {
+  const { rows } = await pool.query(
+    "SELECT id, name, email, role, status, created_at FROM users ORDER BY created_at DESC"
+  );
+  return res.json({ users: rows });
+});
+
+app.post("/api/admin/users/:id/status", requireDb, requireAuth, requireAdmin, async (req, res) => {
+  const status = String(req.body?.status || "").trim();
+  if (!["pending", "approved", "blocked"].includes(status)) {
+    return res.status(400).json({ detail: "Statut invalide." });
+  }
+  const id = Number(req.params.id);
+  const { rows } = await pool.query(
+    "UPDATE users SET status = $1 WHERE id = $2 RETURNING id, name, email, role, status",
+    [status, id]
+  );
+  if (!rows.length) return res.status(404).json({ detail: "Utilisateur introuvable." });
+  return res.json({ user: rows[0] });
+});
+
+app.delete("/api/admin/users/:id", requireDb, requireAuth, requireAdmin, async (req, res) => {
+  const id = Number(req.params.id);
+  if (id === req.user.id) return res.status(400).json({ detail: "Impossible de supprimer ton propre compte admin." });
+  await pool.query("DELETE FROM users WHERE id = $1", [id]);
+  return res.json({ ok: true });
+});
+
+// ─── Multi-Projects CRUD (strictement isolé par user_id) ─────────────────────
+
+app.get("/api/projects", requireDb, requireAuth, async (req, res) => {
+  const { rows } = await pool.query(
+    "SELECT id, title, platform_format, character_universes, output_language, rephrase_enabled, result_json, created_at, updated_at FROM projects WHERE user_id = $1 ORDER BY updated_at DESC",
+    [req.user.id]
+  );
+  return res.json({ projects: rows });
+});
+
+app.post("/api/projects", requireDb, requireAuth, async (req, res) => {
+  const { title = "Nouveau projet", platform_format = "tiktok_9_16", character_universes = ["auto"], output_language = "Français", rephrase_enabled = true, result_json = null } = req.body || {};
+  const { rows } = await pool.query(
+    `INSERT INTO projects (user_id, title, platform_format, character_universes, output_language, rephrase_enabled, result_json)
+     VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7::jsonb)
+     RETURNING *`,
+    [req.user.id, String(title).trim() || "Nouveau projet", platform_format, JSON.stringify(character_universes), output_language, Boolean(rephrase_enabled), result_json ? JSON.stringify(result_json) : null]
+  );
+  return res.status(201).json({ project: rows[0] });
+});
+
+app.put("/api/projects/:id", requireDb, requireAuth, async (req, res) => {
+  const id = Number(req.params.id);
+  const { title, platform_format, character_universes, output_language, rephrase_enabled, result_json } = req.body || {};
+  const { rows } = await pool.query(
+    `UPDATE projects SET
+       title = COALESCE($1, title),
+       platform_format = COALESCE($2, platform_format),
+       character_universes = COALESCE($3::jsonb, character_universes),
+       output_language = COALESCE($4, output_language),
+       rephrase_enabled = COALESCE($5, rephrase_enabled),
+       result_json = COALESCE($6::jsonb, result_json),
+       updated_at = NOW()
+     WHERE id = $7 AND user_id = $8
+     RETURNING *`,
+    [
+      title !== undefined ? String(title).trim() : null,
+      platform_format ?? null,
+      character_universes !== undefined ? JSON.stringify(character_universes) : null,
+      output_language ?? null,
+      rephrase_enabled !== undefined ? Boolean(rephrase_enabled) : null,
+      result_json !== undefined ? JSON.stringify(result_json) : null,
+      id,
+      req.user.id,
+    ]
+  );
+  if (!rows.length) return res.status(404).json({ detail: "Projet introuvable." });
+  return res.json({ project: rows[0] });
+});
+
+app.delete("/api/projects/:id", requireDb, requireAuth, async (req, res) => {
+  await pool.query("DELETE FROM projects WHERE id = $1 AND user_id = $2", [Number(req.params.id), req.user.id]);
+  return res.json({ ok: true });
+});
+
+// ─── Video Analysis (3-Key Gemini BYOK Pool + Auto-Failover 429) ────────────
+
+app.post("/api/analyze", requireDb, requireAuth, upload.single("video"), async (req, res) => {
+  const tmpPath = req.file?.path;
+  const keys = resolveGeminiKeys(req);
+
+  const cleanupLocal = () => {
+    if (tmpPath && fs.existsSync(tmpPath)) {
+      fsp.unlink(tmpPath).catch(() => {});
+    }
+  };
+
+  if (!req.file) {
+    return res.status(400).json({ detail: "Importe d'abord une vidéo MP4." });
+  }
+  if (!keys.length) {
+    cleanupLocal();
+    return res.status(400).json({
+      detail: "Ajoute au moins une clé API Gemini active dans les réglages (https://aistudio.google.com/apikey).",
+    });
+  }
+
+  const fmt = resolveFormat(req.body?.platform_format);
+  const outputLanguage = String(req.body?.output_language || "Français").trim() || "Français";
+  const rephraseEnabled = String(req.body?.rephrase_enabled ?? "true") !== "false";
+  const swaps = String(req.body?.swaps || "").trim();
+  const customUniverse = String(req.body?.custom_universe || "").trim();
+  const universeText = buildUniverseText(req.body?.character_universes, customUniverse);
+
+  const userPrompt = [
+    "Analyze the attached MP4 video (visual + audio) scene by scene and output the complete V4.0 JSON.",
+    `FORMAT: ${fmt.key} -> ${fmt.framing_en}`,
+    `CHARACTER UNIVERSES:\n- ${universeText}`,
+    swaps ? `USER SWAPS: ${swaps}` : "USER SWAPS: None (adapt automatically).",
+    `OUTPUT DIALOGUE LANGUAGE: ${outputLanguage}`,
+    rephraseEnabled
+      ? `REPHRASE: ON — rewrite every line in ${outputLanguage} with 100% original wording (15-22 words max per 10s).`
+      : `REPHRASE: OFF — translate faithfully into ${outputLanguage}.`,
+  ].join("\n\n");
+
+  let lastErr = null;
+  try {
+    for (let i = 0; i < keys.length; i++) {
+      const apiKey = keys[i];
+      const ai = new GoogleGenAI({ apiKey });
+      let uploadedFile = null;
+      try {
+        uploadedFile = await ai.files.upload({
+          file: tmpPath,
+          config: { mimeType: req.file.mimetype || "video/mp4" },
+        });
+        const started = Date.now();
+        while (uploadedFile.state === "PROCESSING") {
+          if (Date.now() - started > 180_000) throw new Error("Traitement vidéo trop long (timeout).");
+          await new Promise((r) => setTimeout(r, 2000));
+          uploadedFile = await ai.files.get({ name: uploadedFile.name });
+        }
+        if (uploadedFile.state === "FAILED") throw new Error("Échec du traitement vidéo par Gemini.");
+
+        const response = await ai.models.generateContent({
+          model: GEMINI_MODEL,
+          contents: [uploadedFile, userPrompt],
+          config: {
+            systemInstruction: SYSTEM_PROMPT,
+            responseMimeType: "application/json",
+            responseSchema: ANALYSIS_SCHEMA,
+          },
+        });
+
+        const result = JSON.parse(response.text);
+        result.platform_format = fmt.key;
+        result.output_language = outputLanguage;
+        result.used_key_index = i + 1;
+        result.failover_occurred = i > 0;
+        return res.json(result);
+      } catch (err) {
+        lastErr = err;
+        if (isQuotaError(err) && i < keys.length - 1) {
+          console.warn(`[FruitStudio] Clé ${i + 1} saturée (429), bascule auto sur Clé ${i + 2}.`);
+          continue;
+        }
+        break;
+      } finally {
+        if (uploadedFile?.name) {
+          ai.files.delete({ name: uploadedFile.name }).catch(() => {});
+        }
+      }
+    }
+    const safeMsg = scrubSecrets(lastErr?.message || String(lastErr), keys);
+    return res.status(isQuotaError(lastErr) ? 429 : 502).json({
+      detail: `Erreur Gemini : ${safeMsg}`,
+    });
+  } finally {
+    cleanupLocal();
+  }
+});
+
+// ─── Optional Meta Muse Image 2.0 (BYOK) ─────────────────────────────────────
+
+app.post("/api/generate-image", requireDb, requireAuth, async (req, res) => {
+  const metaKey = String(req.headers["x-meta-api-key"] || process.env.META_API_KEY || "").trim();
+  if (!metaKey) {
+    return res.status(400).json({ detail: "Ajoute ta clé API Meta dans les réglages pour générer les images automatiquement." });
+  }
+  const prompt = String(req.body?.prompt || "").trim();
+  if (!prompt) return res.status(400).json({ detail: "Prompt image manquant." });
+  const fmt = resolveFormat(req.body?.platform_format);
+
+  try {
+    const resp = await fetch(META_IMAGES_ENDPOINT, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${metaKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ model: META_IMAGE_MODEL, prompt, size: fmt.meta_size, n: 1, response_format: "b64_json" }),
+    });
+    if (!resp.ok) {
+      const errTxt = scrubSecrets((await resp.text()).slice(0, 300), [metaKey]);
+      return res.status(502).json({ detail: `Erreur API Meta (${resp.status}) : ${errTxt}` });
+    }
+    const data = await resp.json();
+    const first = (data?.data || [])[0];
+    const image_data_url = first?.b64_json ? `data:image/png;base64,${first.b64_json}` : first?.url;
+    if (!image_data_url) return res.status(502).json({ detail: "Aucune image retournée par Meta." });
+    return res.json({ model: META_IMAGE_MODEL, size: fmt.meta_size, image_data_url });
+  } catch (err) {
+    return res.status(502).json({ detail: `Erreur Meta : ${scrubSecrets(err?.message || String(err), [metaKey])}` });
+  }
+});
+
+// ─── Start + 5-Min Auto-Ping ─────────────────────────────────────────────────
+
+initDb().catch((err) => console.error("[FruitStudio] Erreur init DB :", err.message));
+
+app.listen(PORT, "0.0.0.0", () => {
+  console.log(`[FruitStudio IA v4.0-node] Port ${PORT}`);
+  const renderUrl = (process.env.RENDER_EXTERNAL_URL || "").trim().replace(/\/$/, "");
+  if (renderUrl) {
+    console.log(`[FruitStudio] Auto-ping 5 min -> ${renderUrl}/health`);
+    setInterval(() => {
+      fetch(`${renderUrl}/health`).catch(() => {});
+    }, KEEP_ALIVE_MS);
+  }
+});

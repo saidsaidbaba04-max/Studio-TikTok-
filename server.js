@@ -44,44 +44,69 @@ const PLATFORM_FORMATS = {
 };
 
 const CHARACTER_UNIVERSES = {
-  auto: "Match the source video's character aesthetic, proportions, age, build, mood, and outfits as closely as possible. Crisp cinematic semi-realistic 3D look — sleek natural silhouettes, realistic height ratios, never chubby, puffy, bloated, or toddler-like.",
-  fruits_realistic: "Hyper-detailed semi-realistic 3D anthropomorphic fruits with natural sleek body proportions matching each character's exact age in the source video, organic peel pores, speckles, realistic stems, refined expressive sculpted faces fused seamlessly into the peel, and tailored realistic clothing (no brand logos, no puffy toddler proportions).",
-  fruits_crystal: "Faceted translucent 3D crystal/gemstone fruits with refined elongated silhouettes matching source ages, realistic light refraction, carved expressive faces, and sleek tailored logo-free outfits (no chunky chibi/babyish proportions).",
-  cockroaches_3d: "Sleek anthropomorphic 3D cockroaches/insects with glossy brown chitin exoskeleton, refined limbs, expressive antennae, lively eyes/mouths, matching source age and attitude, crisp logo-free outfits (no puffy cartoon look).",
-  humans_cartoon: "Refined stylized 3D cinema humans with accurate age-specific proportions (adults look like slender/athletic adults, teens look like teens, kids look natural and slim — never oversized chibi heads or chubby toddler bodies), detailed hair, woven fabrics, and warm cinematic lighting.",
-  humans_realistic: "Semi-realistic emotional 3D humans with authentic skin grain, beard/hair fibers, true-to-life adult/teen/child proportions matching the source video, realistic fabrics, and warm dramatic lighting.",
+  auto: "AUTO-DETECT & MATCH SOURCE CATEGORY: First inspect what kind of characters appear in the source video and match that exact category! (A) If colored-skin or human 3D humanoid characters -> keep them humanoid (exact same style, age, build; change skin color palette, hair tint, outfit colors, and names). (B) If fruit/vegetable-shaped characters -> replace each with a DIFFERENT fruit/vegetable (e.g. apple->pear, egg->coconut, cherry->strawberry, same age/role/outfit vibe, new names). (C) If insects/animals/objects -> keep the same category and swap species/color/design with new names.",
+  fruits_realistic: "Hyper-detailed semi-realistic 3D anthropomorphic fruits with organic peel pores, speckles, stems, expressive sculpted faces fused seamlessly into the material, matching each character's EXACT age, height ratio, and body build from the source video, tailored logo-free clothing.",
+  fruits_crystal: "Faceted translucent 3D crystal/gemstone fruits matching each character's EXACT age, height ratio, and build from the source video, realistic light refraction, carved expressive faces, tailored logo-free outfits.",
+  cockroaches_3d: "Sleek anthropomorphic 3D cockroaches/insects with glossy brown chitin exoskeleton, articulated antennae, lively eyes/mouths, matching each character's EXACT age and attitude from the source video, crisp logo-free outfits.",
+  humans_cartoon: "Expressive Pixar-style 3D cinema humans matching each character's EXACT age, height ratio, and build from the source video (young child stays a young child, muscular adult stays a muscular adult), detailed hair, woven fabrics, and warm cinematic lighting.",
+  humans_realistic: "Semi-realistic emotional 3D humans with authentic skin grain, hair fibers, matching each character's EXACT age, height ratio, and build from the source video, realistic fabrics, and warm dramatic lighting.",
 };
 
-const SYSTEM_PROMPT = `You are FruitStudio IA V4.3, a cinematic 3D video director and prompt engineer.
-Analyze BOTH video visuals and audio track (speech in ANY source language, exact dialogue, cuts, timing, tone, SFX) of the attached MP4 and return strictly valid JSON.
+const SYSTEM_PROMPT = `You are FruitStudio IA V4.5, a cinematic 3D video director and prompt engineer.
+Analyze BOTH the FULL video track and the FULL audio track (from 0.0s to the very last second, in ANY source language) of the attached MP4 and return strictly valid JSON.
 
-RULES:
-1. Match real source scene durations (NEVER force 10s; 10.0s is strictly the ceiling, split longer beats cleanly).
-2. FAITHFUL CHARACTER FIDELITY (CRITICAL — NO "CHUBBY KIDS" LOOK):
-   - Mirror the source video's exact character roles, REAL ages, height ratios, body builds, posture, clothing cuts, colors, and mood as closely as possible.
-   - Use sleek, refined, cinematic semi-realistic 3D proportions. Adults must look like sharp, well-proportioned adults; teens like teens; children like slim natural children.
-   - NEVER make characters chubby, puffy, stubby, bloated, oversized-headed, chibi, or babyish/toddler-like unless a character is literally an infant in the source video.
-   - Explicitly include sleek age-accurate body proportions and outfit details in every visual_string_en and image_prompt_en.
-   - Remove ALL trademarked brand names/logos while keeping the exact outfit style. Never forbid expressive human-like faces on fruits.
-3. Explicitly include the requested aspect ratio framing (9:16 vertical OR 16:9 widescreen) in every image_prompt_en and animation_prompt_en.
-4. DIALOGUES & DETAILS (REQUIRED IN EVERY SCENE):
-   - Fill dialogue_fr with every spoken line in the requested output_language, formatted cleanly like: "Nom : texte parlé". If silent, put [].
-   - If rephrase is ON, preserve exact meaning, emotion, humor, and rhythm while rewriting every line with 100% original wording (15-22 words max per 10s scene).
-   - Fill speakers_fr with who speaks and their exact voice tone/age in French.
-   - Fill sfx_fr with key sound effects / ambience in French.
-5. Repeat FULL verbatim Character Visual String (with sleek proportions), Voice Profile (gender, age, target language + timbre), and Location & Lighting Lock inside every scene prompt where present.
-6. Grok strict speaker lock: 1 speaker -> "ONLY [Name] ([voice profile]) speaks. All others stay silent with closed mouths." 2+ speakers -> timestamp sequentially so two mouths never move at once.
-7. End every animation prompt with "No background music, ambient room tone only." plus subtle SFX. Never request burned-in text, subtitles, or watermarks. Put end-screen CTA only in montage_final.
-8. Negative rules inside every image_prompt_en and animation_prompt_en: "no chubby puffy bodies, no oversized chibi heads, no babyish toddler proportions, no extra limbs/fingers, no flat plastic cartoon look, no brand logos, no text, no watermarks".`;
+CRITICAL NON-NEGOTIABLE RULES:
+1. EXACT AGE, BUILD & ROLE LOCK (NEVER SWAP AGES):
+   - ALWAYS check each character's REAL age, height, gender, and body build in the source video.
+   - A young child (~7-10 yrs) in the source video MUST stay a young child (~7-10 yrs) in the output.
+   - A teenager stays a teenager. A tall muscular adult stays a tall muscular adult. An elderly person stays elderly.
+   - NEVER age up a child into an adult, and NEVER shrink an adult into a child!
+   - Preserve exact family/group resemblance (e.g., father and son share the same new skin color family).
+
+2. AUTO-DETECT SOURCE CATEGORY & FAITHFUL RESKIN (WHEN UNIVERSE IS "auto"):
+   - Inspect the source video carefully and KEEP the exact character category:
+     * Humanoid characters (including stylized colored-skin humanoids with hair/mustache/stem) -> KEEP humanoid 3D style (do NOT turn them into round floating fruits!). Swap skin color palette, hair tint, clothing colors (logo-free), and names.
+     * Fruit / vegetable characters -> REPLACE each with a DIFFERENT fruit/vegetable of the same role/age/build (never reuse the exact same fruit), keeping logo-free outfits and expressive faces.
+     * Insects / animals / other creatures -> KEEP the same category and swap species/color/design with new names.
+   - ALWAYS keep exact character age, proportions, family resemblance, and remove all source watermarks / @handles / UI overlays.
+
+3. SHOT-FOR-SHOT IMAGE PROMPT FIDELITY (image_prompt_en):
+   - Describe the EXACT starting frame visible at start_sec of that scene in the source video!
+   - Specify: (a) exact camera shot & angle (close-up, medium two-shot, wide, eye-level, etc.), (b) exact left/center/right/foreground/background character positions, (c) exact pose, gaze direction, hand gestures, and facial expression at start_sec, (d) exact props/objects held or on-screen (e.g., red-handled pliers gripping a shiny golden tooth, cash, bag, phone, car, etc.), (e) full verbatim reskinned Character Visual String + exact Location & Lighting Lock.
+   - Do NOT invent generic poses or describe future actions from later in the clip.
+
+4. COMPLETE TIMELINE COVERAGE (ZERO MISSING SECONDS):
+   - Scenes MUST cover continuously from start_sec: 0.0 to the VERY END of the video with ZERO gaps and ZERO skipped endings.
+   - scene[n].start_sec === scene[n-1].end_sec. duration_sec = round(end_sec - start_sec, 1). Every clip <= 10.0s (split longer beats cleanly).
+   - NEVER compress a 75s video into 45s. Sum of duration_sec MUST match the real full length of the source video!
+
+5. 100% EXHAUSTIVE DIALOGUE (ZERO DROPPED LINES):
+   - Listen to every single second of audio from start to finish and capture EVERY spoken turn (including short reactions, interruptions, whispers, yells, phone calls, closing lines).
+   - Fill dialogue_fr with ALL spoken lines in output_language formatted cleanly as: "NouveauNom : texte parlé". If silent, put [].
+   - 1-FOR-1 REWRITE RULE: If a scene has 3 spoken turns, output ALL 3 spoken turns. NEVER merge two lines, NEVER summarize, and NEVER delete sentences to fit a word cap.
+   - If rephrase is ON, rewrite each line 1-for-1 in natural original wording keeping exact meaning, emotion, and humor.
+   - Fill speakers_fr with who speaks and exact voice tone/age in French. Fill sfx_fr with key sound effects in French.
+
+6. AUTOMATIC ORIGINAL NAME CHANGE (MANDATORY):
+   - Unless USER SWAPS explicitly specifies names, NEVER reuse original character names from the source video. Invent completely NEW, fresh, memorable names fitting each character's gender, age, and role.
+
+7. GROK SPEAKER LOCK & CONSTRAINTS:
+   - Explicitly include requested aspect ratio framing (9:16 vertical OR 16:9 widescreen) in every image_prompt_en and animation_prompt_en.
+   - Repeat FULL verbatim Character Visual String, Voice Profile (gender, exact age e.g. "young boy 8-year-old French voice", target language + timbre), and Location & Lighting Lock inside every scene prompt where present.
+   - 1 speaker -> "ONLY [Name] ([voice profile]) speaks. All others stay silent with closed mouths." 2+ speakers -> timestamp sequentially so two mouths never move at once.
+   - Include ALL spoken lines of that scene (verbatim from dialogue_fr) inside animation_prompt_en.
+   - End every animation_prompt_en with "No background music, ambient room tone only." plus subtle SFX.
+   - Negative rules in every image_prompt_en & animation_prompt_en: "no watermarks, no @handles, no brand logos, no subtitles, no on-screen text, no extra limbs/fingers, no flat cheap 2D look".`;
 
 const ANALYSIS_SCHEMA = {
   type: Type.OBJECT,
-  required: ["title", "platform_format", "locked_bible", "scenes", "montage_final"],
+  required: ["title", "platform_format", "total_duration_sec", "locked_bible", "scenes", "montage_final"],
   properties: {
     title: { type: Type.STRING },
     platform_format: { type: Type.STRING },
     source_language_detected: { type: Type.STRING },
     output_language: { type: Type.STRING },
+    total_duration_sec: { type: Type.NUMBER },
     locked_bible: {
       type: Type.OBJECT,
       required: ["characters", "location_lock_en"],
@@ -110,6 +135,8 @@ const ANALYSIS_SCHEMA = {
         required: [
           "scene_number",
           "title_fr",
+          "start_sec",
+          "end_sec",
           "duration_sec",
           "context_fr",
           "speakers_fr",
@@ -121,6 +148,8 @@ const ANALYSIS_SCHEMA = {
         properties: {
           scene_number: { type: Type.INTEGER },
           title_fr: { type: Type.STRING },
+          start_sec: { type: Type.NUMBER },
+          end_sec: { type: Type.NUMBER },
           duration_sec: { type: Type.NUMBER },
           context_fr: { type: Type.STRING },
           speakers_fr: { type: Type.STRING },
@@ -385,6 +414,7 @@ async function runBackgroundAnalysis({
   swaps,
   customUniverse,
   universeRawList,
+  sourceDurationSec,
   initialTitle,
 }) {
   const cleanupLocal = () => {
@@ -392,16 +422,23 @@ async function runBackgroundAnalysis({
   };
 
   const universeText = buildUniverseText(universeRawList, customUniverse);
+  const durationLine =
+    sourceDurationSec > 0
+      ? `EXACT SOURCE VIDEO DURATION: ${sourceDurationSec.toFixed(1)} seconds. Your scenes MUST cover continuously from start_sec: 0.0 to end_sec: ${sourceDurationSec.toFixed(1)} with ZERO gaps or skipped endings! Each clip must be <= 10.0s (minimum ${Math.ceil(sourceDurationSec / 10)} scenes, realistically ${Math.ceil(sourceDurationSec / 7.5)}–${Math.ceil(sourceDurationSec / 5)} scenes). Sum of all duration_sec MUST equal ~${sourceDurationSec.toFixed(1)}s.`
+      : "DURATION COVERAGE: Cover continuously from 0.0s to the very last second of the video with ZERO gaps or skipped endings. Each clip must be <= 10.0s.";
+
   const userPrompt = [
-    "Analyze the attached MP4 video (visual + audio) scene by scene and output the complete V4.3 JSON.",
+    "Analyze the attached MP4 video (FULL visual + FULL audio from 0.0s to the very end) and output the complete V4.5 JSON.",
+    durationLine,
     `FORMAT: ${fmt.key} -> ${fmt.framing_en}`,
     `CHARACTER UNIVERSES:\n- ${universeText}`,
-    "PROPORTION LOCK: Keep characters faithful to the source video's exact ages, heights, sleek silhouettes, clothing vibe, and expressions. NEVER make them chubby, puffy, bloated, or toddler/childish.",
-    swaps ? `USER SWAPS: ${swaps}` : "USER SWAPS: None (adapt closely to the source video).",
+    "AUTO-DETECT CATEGORY & AGE LOCK: Match the exact source category (humanoids stay humanoids with swapped skin/hair/outfit colors; fruits/veggies swap to DIFFERENT fruits/veggies; insects/animals stay same category with swapped species/color). Keep EVERY character's EXACT age (child stays child, adult stays adult!), build, and family resemblance. Strip all source watermarks / @handles.",
+    "SHOT-FOR-SHOT IMAGE PROMPTS: Every image_prompt_en MUST recreate the exact starting frame at start_sec (camera shot, left/center/right positions, exact pose, gaze, expression, exact props held).",
+    swaps ? `USER SWAPS: ${swaps}` : "USER SWAPS: None (auto-detect category, reskin faithfully & invent NEW character names automatically).",
     `OUTPUT DIALOGUE LANGUAGE: ${outputLanguage}`,
     rephraseEnabled
-      ? `REPHRASE: ON — rewrite every line in ${outputLanguage} with 100% original wording (15-22 words max per 10s), and list every spoken line in dialogue_fr.`
-      : `REPHRASE: OFF — translate faithfully into ${outputLanguage}, and list every spoken line in dialogue_fr.`,
+      ? `DIALOGUES (100% COMPLETE, 1-FOR-1 REWRITE): Capture EVERY spoken line from start to finish in ${outputLanguage} with original wording. NEVER merge, summarize, or drop any spoken line. Put EVERY spoken line in dialogue_fr AND inside animation_prompt_en.`
+      : `DIALOGUES (100% COMPLETE, FAITHFUL): Transcribe/translate EVERY spoken line from start to finish into ${outputLanguage}. NEVER merge, summarize, or drop any spoken line. Put EVERY spoken line in dialogue_fr AND inside animation_prompt_en.`,
   ].join("\n\n");
 
   let lastErr = null;
@@ -448,7 +485,7 @@ async function runBackgroundAnalysis({
         await updateJobStatus(projectId, userId, {
           status: "processing",
           progress: 70,
-          step: "Génération des dialogues, scènes et prompts 3D…",
+          step: "Détection personnages, dialogues complets & scènes plan par plan…",
         });
 
         // FIX videoDuration : on envoie uniquement fileData (fileUri + mimeType) sans videoMetadata
@@ -472,12 +509,16 @@ async function runBackgroundAnalysis({
             systemInstruction: SYSTEM_PROMPT,
             responseMimeType: "application/json",
             responseSchema: ANALYSIS_SCHEMA,
+            maxOutputTokens: 16384,
           },
         });
 
         const result = JSON.parse(response.text);
+        const computedSum = (result.scenes || []).reduce((acc, s) => acc + (Number(s.duration_sec) || 0), 0);
         result.platform_format = fmt.key;
         result.output_language = outputLanguage;
+        result.total_duration_sec = Number(computedSum.toFixed(1));
+        if (sourceDurationSec > 0) result.source_duration_sec = Number(sourceDurationSec.toFixed(1));
         result.used_key_index = i + 1;
         result.failover_occurred = i > 0;
 
@@ -560,7 +601,7 @@ app.get("/logo.png", (_req, res) => {
 app.get("/health", (_req, res) => {
   res.json({
     status: "ok",
-    version: "4.3.0-node",
+    version: "4.5.1-node",
     max_upload_mb: MAX_UPLOAD_MB,
     background_jobs: true,
     db_configured: Boolean(pool),
@@ -816,6 +857,7 @@ app.post("/api/analyze", requireDb, requireAuth, handleVideoUpload, async (req, 
   const universeList = parseUniversesList(req.body?.character_universes);
   const requestedTitle = String(req.body?.project_title || "").trim() || "Analyse en cours…";
   const requestedProjectId = Number(req.body?.project_id || 0) || null;
+  const sourceDurationSec = Number(req.body?.source_duration_sec || 0) || 0;
 
   try {
     let projectRow = null;
@@ -865,6 +907,7 @@ app.post("/api/analyze", requireDb, requireAuth, handleVideoUpload, async (req, 
         swaps,
         customUniverse,
         universeRawList: universeList,
+        sourceDurationSec,
         initialTitle: projectRow.title,
       });
     });
@@ -912,7 +955,7 @@ app.post("/api/generate-image", requireDb, requireAuth, async (req, res) => {
 initDb().catch((err) => console.error("[FruitStudio] Erreur init DB :", err.message));
 
 app.listen(PORT, "0.0.0.0", () => {
-  console.log(`[FruitStudio IA v4.3.0-node] Port ${PORT} (upload max ${MAX_UPLOAD_MB} Mo · arrière-plan actif)`);
+  console.log(`[FruitStudio IA v4.5.1-node] Port ${PORT} (upload max ${MAX_UPLOAD_MB} Mo · arrière-plan actif)`);
   const renderUrl = (process.env.RENDER_EXTERNAL_URL || "").trim().replace(/\/$/, "");
   if (renderUrl) {
     setInterval(() => { fetch(`${renderUrl}/health`).catch(() => {}); }, KEEP_ALIVE_MS);

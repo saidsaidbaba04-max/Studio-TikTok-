@@ -1,947 +1,892 @@
-<!doctype html>
-<html lang="fr">
+<!DOCTYPE html>
+<html lang="fr" class="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FruitStudio IA v4.3</title>
+  <title>FruitStudio IA v5.0 — Casting Verrouillé</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            studio: { bg: '#09090b', panel: '#0d0d0f', card: '#111113', elevated: '#18181b', accent: '#f97316' }
+          }
+        }
+      }
+    }
+  </script>
   <style>
-    body { background: radial-gradient(circle at top, #18100a 0%, #09090b 45%, #000000 100%); color: #fff; font-family: system-ui, -apple-system, sans-serif; }
-    .card { background: #111113; border: 1px solid rgba(255,255,255,0.09); }
-    .btn-orange { background: linear-gradient(135deg, #ff7a18 0%, #f97316 55%, #ea580c 100%); }
-    .btn-orange:hover { filter: brightness(1.08); }
-    .btn-orange:disabled { opacity: 0.55; cursor: not-allowed; }
-    .input-dark { background: #18181b; border: 1px solid rgba(255,255,255,0.12); color: #fff; }
-    .input-dark:focus { outline: none; border-color: #f97316; box-shadow: 0 0 0 2px rgba(249,115,22,0.25); }
-    .hidden { display: none !important; }
+    body {
+      background:
+        radial-gradient(circle at 12% 0%, rgba(249,115,22,0.11), transparent 34%),
+        radial-gradient(circle at 88% 4%, rgba(255,255,255,0.04), transparent 30%),
+        linear-gradient(180deg, #09090b 0%, #000000 100%);
+      color: #ffffff;
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    .drop-active { border-color: #f97316 !important; background: rgba(249,115,22,0.10) !important; }
   </style>
 </head>
 <body class="min-h-screen antialiased">
-
-  <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-orange-500 text-black font-semibold text-sm shadow-lg"></div>
+  <!-- Toast -->
+  <div id="toast" class="fixed bottom-5 right-5 z-[70] hidden">
+    <div id="toastBox" class="rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-bold text-zinc-950 shadow-2xl">
+      <span id="toastText">OK</span>
+    </div>
+  </div>
 
   <!-- AUTH SCREEN -->
-  <div id="authScreen" class="min-h-screen flex items-center justify-center p-4">
-    <div class="card w-full max-w-md rounded-2xl p-6 shadow-2xl">
-      <div class="flex items-center gap-3 mb-6">
-        <div class="w-10 h-10 rounded-xl btn-orange flex items-center justify-center font-black text-black text-lg">F</div>
+  <div id="authScreen" class="flex min-h-screen items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-2xl border border-white/10 bg-studio-card p-6 shadow-2xl space-y-5">
+      <div class="flex items-center gap-3">
+        <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-orange-500 to-orange-600 text-xl shadow-lg shadow-orange-500/25">🍐</div>
         <div>
-          <h1 class="text-xl font-bold tracking-tight">FruitStudio IA</h1>
-          <p class="text-xs text-zinc-400">Studio vidéo 3D · v4.3</p>
+          <h1 class="text-xl font-extrabold text-white">FruitStudio <span class="text-orange-500">IA</span></h1>
+          <p class="text-xs text-zinc-400">v5.0 · Casting verrouillé &amp; Dialogue verbatim</p>
         </div>
       </div>
 
-      <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-900 mb-5">
-        <button id="tabLogin" class="py-2 rounded-lg text-sm font-semibold bg-orange-500 text-black">Connexion</button>
-        <button id="tabRegister" class="py-2 rounded-lg text-sm font-semibold text-zinc-400">Inscription</button>
+      <div class="grid grid-cols-2 gap-1 rounded-xl border border-white/10 bg-studio-bg p-1">
+        <button id="tabLogin" type="button" class="rounded-lg bg-studio-elevated py-2 text-xs font-bold text-white">Connexion</button>
+        <button id="tabRegister" type="button" class="rounded-lg py-2 text-xs font-bold text-zinc-400">Inscription</button>
       </div>
 
-      <div id="authAlert" class="hidden mb-4 p-3 rounded-xl text-sm break-words"></div>
+      <div id="authAlert" class="hidden rounded-xl border px-3.5 py-2.5 text-xs font-medium"></div>
 
       <form id="loginForm" class="space-y-3">
-        <input id="loginEmail" type="email" required placeholder="Email" class="input-dark w-full px-3.5 py-2.5 rounded-xl text-sm" />
-        <input id="loginPassword" type="password" required placeholder="Mot de passe" class="input-dark w-full px-3.5 py-2.5 rounded-xl text-sm" />
-        <button type="submit" class="btn-orange w-full py-2.5 rounded-xl font-bold text-black text-sm">Se connecter</button>
+        <input id="loginEmail" type="email" required placeholder="Email" class="w-full rounded-xl border border-white/10 bg-studio-bg px-3.5 py-2.5 text-sm text-white focus:border-orange-500 focus:outline-none" />
+        <input id="loginPassword" type="password" required placeholder="Mot de passe" class="w-full rounded-xl border border-white/10 bg-studio-bg px-3.5 py-2.5 text-sm text-white focus:border-orange-500 focus:outline-none" />
+        <button type="submit" class="w-full rounded-xl bg-[#f97316] py-3 text-sm font-extrabold text-white hover:bg-[#ea580c]">Se connecter</button>
       </form>
 
       <form id="registerForm" class="hidden space-y-3">
-        <input id="regName" type="text" required placeholder="Ton nom / pseudo" class="input-dark w-full px-3.5 py-2.5 rounded-xl text-sm" />
-        <input id="regEmail" type="email" required placeholder="Email" class="input-dark w-full px-3.5 py-2.5 rounded-xl text-sm" />
-        <input id="regPassword" type="password" minlength="6" required placeholder="Mot de passe (6+ caractères)" class="input-dark w-full px-3.5 py-2.5 rounded-xl text-sm" />
-        <button type="submit" class="btn-orange w-full py-2.5 rounded-xl font-bold text-black text-sm">Créer mon compte</button>
-        <p class="text-xs text-zinc-400 text-center">Accès de 30 jours activé après validation de l'administrateur.</p>
+        <input id="regName" type="text" required minlength="2" placeholder="Nom complet" class="w-full rounded-xl border border-white/10 bg-studio-bg px-3.5 py-2.5 text-sm text-white focus:border-orange-500 focus:outline-none" />
+        <input id="regEmail" type="email" required placeholder="Email" class="w-full rounded-xl border border-white/10 bg-studio-bg px-3.5 py-2.5 text-sm text-white focus:border-orange-500 focus:outline-none" />
+        <input id="regPassword" type="password" required minlength="6" placeholder="Mot de passe (min. 6)" class="w-full rounded-xl border border-white/10 bg-studio-bg px-3.5 py-2.5 text-sm text-white focus:border-orange-500 focus:outline-none" />
+        <button type="submit" class="w-full rounded-xl bg-[#f97316] py-3 text-sm font-extrabold text-white hover:bg-[#ea580c]">Créer mon compte</button>
       </form>
     </div>
   </div>
 
-  <!-- MAIN APP -->
-  <div id="appScreen" class="hidden min-h-screen flex flex-col">
-    <header class="sticky top-0 z-30 border-b border-white/10 bg-black/85 backdrop-blur px-3 sm:px-6 py-3">
-      <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+  <!-- APP SHELL -->
+  <div id="appShell" class="hidden min-h-screen">
+    <header class="sticky top-0 z-30 border-b border-white/10 bg-studio-bg/95 backdrop-blur-md">
+      <div class="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-6">
         <div class="flex items-center gap-2.5">
-          <div class="w-8 h-8 rounded-lg btn-orange flex items-center justify-center font-black text-black">F</div>
-          <span class="font-bold text-base tracking-tight">FruitStudio <span class="text-orange-500">IA</span></span>
-          <span id="daysLeftBadge" class="hidden px-2 py-0.5 rounded-full text-[11px] font-bold"></span>
+          <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-orange-500 to-orange-600 text-base">🍐</div>
+          <span class="text-sm font-extrabold text-white sm:text-base">FruitStudio <span class="text-orange-500">IA</span> <span class="text-[10px] font-semibold text-zinc-400">v5.0</span></span>
         </div>
 
-        <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs">
-          <button id="btnProjects" class="px-3 py-1.5 rounded-lg bg-zinc-900 border border-white/10 hover:border-orange-500/60 font-medium">Mes Projets</button>
-          <button id="btnGeminiKeys" class="px-3 py-1.5 rounded-lg bg-zinc-900 border border-white/10 hover:border-orange-500/60 font-medium">
-            Clés Gemini <span id="geminiCountBadge" class="ml-1 text-orange-400 font-bold">0/3</span>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button id="projectsPillBtn" type="button" class="rounded-full border border-white/10 bg-studio-card px-3 py-1.5 text-[11px] font-semibold text-white hover:border-orange-500/60">📁 Projets</button>
+          <button id="geminiPillBtn" type="button" class="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-studio-card px-3 py-1.5 text-[11px] font-semibold text-white hover:border-orange-500/60">
+            <span id="geminiDot" class="h-2 w-2 rounded-full bg-orange-500"></span>
+            <span id="geminiPillText">Gemini (0/3)</span>
           </button>
-          <button id="btnMetaKey" class="px-3 py-1.5 rounded-lg bg-zinc-900 border border-white/10 hover:border-orange-500/60 font-medium">
-            Clé Meta <span id="metaBadge" class="ml-1 text-zinc-400">off</span>
+          <button id="metaPillBtn" type="button" class="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-studio-card px-3 py-1.5 text-[11px] font-semibold text-white hover:border-orange-500/60">
+            <span id="metaDot" class="h-2 w-2 rounded-full bg-zinc-500"></span>
+            <span id="metaPillText">Meta Muse</span>
           </button>
-          <button id="btnAdmin" class="hidden px-3 py-1.5 rounded-lg bg-orange-500/20 border border-orange-500/50 text-orange-300 font-semibold">Admin</button>
-          <button id="btnLogout" class="px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-white/10 text-zinc-400 hover:text-white">Quitter</button>
+          <button id="adminBtn" type="button" class="hidden rounded-full border border-orange-500/40 bg-orange-500/15 px-3 py-1.5 text-[11px] font-bold text-orange-300">🛡️ Admin</button>
+          <button id="logoutBtn" type="button" class="rounded-full border border-white/10 bg-studio-elevated px-3 py-1.5 text-[11px] font-semibold text-zinc-300 hover:text-rose-300">Quitter</button>
+        </div>
+      </div>
+
+      <!-- Projects Drawer -->
+      <div id="projectsDrawer" class="hidden border-t border-white/10 bg-studio-panel">
+        <div class="mx-auto max-w-[1440px] px-4 py-4 sm:px-6 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-orange-400">Mes Projets (1 Projet = 1 Casting Verrouillé)</h2>
+            <button id="newProjectBtn" type="button" class="rounded-lg bg-[#f97316] px-3 py-1.5 text-xs font-bold text-white">+ Nouveau projet</button>
+          </div>
+          <div id="projectsList" class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3"></div>
+        </div>
+      </div>
+
+      <!-- 3-Key Gemini Drawer -->
+      <div id="geminiDrawer" class="hidden border-t border-white/10 bg-studio-panel">
+        <div class="mx-auto max-w-[1440px] px-4 py-4 sm:px-6 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p class="text-xs font-bold uppercase tracking-wider text-orange-400">Pool 3 Clés Gemini BYOK (bascule auto 429)</p>
+            <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="text-xs font-semibold text-orange-400 underline">Clé gratuite ↗</a>
+          </div>
+          <div id="geminiPoolCards" class="grid grid-cols-1 gap-2.5 md:grid-cols-3"></div>
+          <div class="flex justify-end"><button id="saveGeminiPoolBtn" type="button" class="rounded-xl bg-[#f97316] px-5 py-2 text-xs font-bold text-white">Enregistrer</button></div>
+        </div>
+      </div>
+
+      <!-- Meta Key Drawer -->
+      <div id="metaDrawer" class="hidden border-t border-white/10 bg-studio-panel">
+        <div class="mx-auto max-w-[1440px] px-4 py-4 sm:px-6 space-y-2">
+          <p class="text-xs font-bold uppercase tracking-wider text-orange-400">Clé Meta Muse Image 2.0 (optionnelle · localStorage)</p>
+          <div class="flex flex-col gap-2 sm:flex-row">
+            <input id="metaKeyInput" type="password" placeholder="Clé API Meta (ou MODEL_API_KEY sur Render)" class="flex-1 rounded-xl border border-white/10 bg-studio-bg px-3 py-2 text-xs text-white focus:border-orange-500 focus:outline-none" />
+            <div class="flex gap-2">
+              <button id="saveMetaKeyBtn" type="button" class="rounded-xl bg-[#f97316] px-4 py-2 text-xs font-bold text-white">Enregistrer</button>
+              <button id="clearMetaKeyBtn" type="button" class="rounded-xl border border-white/10 bg-studio-elevated px-3 py-2 text-xs text-rose-300">Effacer</button>
+            </div>
+          </div>
         </div>
       </div>
     </header>
 
-    <main class="max-w-7xl w-full mx-auto px-3 sm:px-6 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 flex-1">
-      <!-- LEFT PANEL -->
+    <main class="mx-auto grid max-w-[1440px] grid-cols-1 gap-5 px-3 py-5 sm:px-6 lg:grid-cols-12">
+      <!-- LEFT PANEL: Project Config + Add Clip Upload -->
       <aside class="lg:col-span-4 space-y-4">
-        <div class="card rounded-2xl p-4 space-y-4">
+        <section class="rounded-2xl border border-white/10 bg-studio-card p-4 shadow-2xl space-y-4">
           <div class="flex items-center justify-between gap-2">
-            <input id="projectTitleInput" type="text" placeholder="Nom du projet" value="Nouveau projet" class="input-dark flex-1 px-3 py-1.5 rounded-lg text-sm font-semibold" />
-            <button id="btnSaveProject" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold border border-white/10">Sauver</button>
+            <input id="projectTitleInput" type="text" value="Nouveau projet" class="w-full rounded-lg border border-transparent bg-transparent text-sm font-extrabold text-white focus:border-white/20 focus:bg-studio-bg focus:px-2 focus:py-1 focus:outline-none" />
+            <button id="saveProjectMetaBtn" type="button" class="shrink-0 rounded-lg border border-white/10 bg-studio-elevated px-2.5 py-1 text-[10px] font-bold text-orange-300">Sauver</button>
           </div>
 
-          <label class="block border-2 border-dashed border-white/15 hover:border-orange-500/70 rounded-xl p-4 text-center cursor-pointer transition bg-zinc-950/60">
-            <input id="videoInput" type="file" accept="video/mp4,video/quicktime,video/webm" class="hidden" />
-            <div id="videoPlaceholder">
-              <p class="text-sm font-semibold text-white">Importer une vidéo MP4</p>
-              <p class="text-xs text-zinc-400 mt-1">Max 150 Mo · TikTok / Reels / Shorts</p>
-            </div>
-            <video id="videoPreview" controls class="hidden w-full max-h-56 rounded-lg mx-auto"></video>
-            <p id="videoName" class="hidden text-xs text-orange-400 mt-2 truncate"></p>
-          </label>
-
-          <div>
-            <p class="text-xs font-semibold text-zinc-300 mb-2">Format vidéo HD</p>
-            <div class="grid grid-cols-2 gap-2">
-              <button type="button" data-format="tiktok_9_16" class="format-btn py-2 px-2 rounded-xl text-xs font-bold bg-orange-500 text-black border border-orange-500">TikTok 9:16</button>
-              <button type="button" data-format="youtube_16_9" class="format-btn py-2 px-2 rounded-xl text-xs font-semibold bg-zinc-900 text-zinc-300 border border-white/10">YouTube 16:9</button>
-            </div>
+          <div class="grid grid-cols-2 gap-1.5 rounded-xl border border-white/10 bg-studio-bg p-1">
+            <button type="button" data-format="tiktok_9_16" class="format-btn rounded-lg bg-orange-500/20 py-2 text-xs font-bold text-orange-300 ring-1 ring-orange-500/60">📱 TikTok 9:16</button>
+            <button type="button" data-format="youtube_16_9" class="format-btn rounded-lg py-2 text-xs font-bold text-zinc-400">🖥️ YouTube 16:9</button>
           </div>
+          <input id="platformFormatInput" type="hidden" value="tiktok_9_16" />
 
+          <!-- Univers -->
           <div class="relative">
-            <p class="text-xs font-semibold text-zinc-300 mb-2">Univers de personnages</p>
-            <button type="button" id="universeToggleBtn" class="input-dark w-full px-3 py-2 rounded-xl text-sm text-left flex items-center justify-between">
-              <span id="universeSummary" class="truncate">Auto (selon la vidéo)</span>
-              <span class="text-orange-400 ml-2">▾</span>
+            <label class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-zinc-400">Univers de personnages</label>
+            <button id="universeDropdownBtn" type="button" class="flex w-full items-center justify-between rounded-xl border border-white/10 bg-studio-bg px-3 py-2 text-xs text-white">
+              <span id="universeSummary" class="truncate">Auto (selon la vidéo)</span><span>▾</span>
             </button>
-            <div id="universeMenu" class="hidden mt-2 p-3 rounded-xl bg-zinc-950 border border-white/15 space-y-2 text-sm">
-              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" value="auto" class="univ-cb accent-orange-500" checked /> Auto (fidèle à la vidéo)</label>
-              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" value="fruits_realistic" class="univ-cb accent-orange-500" /> Fruits 3D hyper-réalistes</label>
-              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" value="fruits_crystal" class="univ-cb accent-orange-500" /> Fruits cristal facetté</label>
-              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" value="cockroaches_3d" class="univ-cb accent-orange-500" /> Cafards / Insectes 3D</label>
-              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" value="humans_cartoon" class="univ-cb accent-orange-500" /> Humains 3D Cartoon</label>
-              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" value="humans_realistic" class="univ-cb accent-orange-500" /> Humains 3D Semi-réalistes</label>
-              <input id="customUniverseInput" type="text" placeholder="Autre univers (ex. légumes, animaux…)" class="input-dark w-full px-2.5 py-1.5 rounded-lg text-xs mt-1" />
+            <div id="universeMenu" class="hidden mt-1.5 rounded-xl border border-white/10 bg-studio-panel p-2 space-y-1">
+              <label class="flex items-center gap-2 px-2 py-1 text-xs"><input type="checkbox" value="auto" class="univ-cb accent-orange-500" checked /> Auto (selon la vidéo)</label>
+              <label class="flex items-center gap-2 px-2 py-1 text-xs"><input type="checkbox" value="fruits_realistic" class="univ-cb accent-orange-500" /> Fruits 3D hyper-réalistes</label>
+              <label class="flex items-center gap-2 px-2 py-1 text-xs"><input type="checkbox" value="fruits_crystal" class="univ-cb accent-orange-500" /> Fruits cristal facetté</label>
+              <label class="flex items-center gap-2 px-2 py-1 text-xs"><input type="checkbox" value="cockroaches_3d" class="univ-cb accent-orange-500" /> Cafards / Insectes 3D</label>
+              <label class="flex items-center gap-2 px-2 py-1 text-xs"><input type="checkbox" value="humans_cartoon" class="univ-cb accent-orange-500" /> Humains 3D Cartoon</label>
+              <label class="flex items-center gap-2 px-2 py-1 text-xs"><input type="checkbox" value="humans_realistic" class="univ-cb accent-orange-500" /> Humains 3D Semi-réalistes</label>
+              <label class="flex items-center gap-2 px-2 py-1 text-xs"><input type="checkbox" value="custom" class="univ-cb accent-orange-500" /> Autre (libre)</label>
+              <input id="customUniverseInput" type="text" placeholder="Ex. robots rétro 3D..." class="hidden w-full rounded-lg border border-white/10 bg-studio-bg px-2 py-1.5 text-xs text-white" />
             </div>
           </div>
 
           <div>
-            <p class="text-xs font-semibold text-zinc-300 mb-2">Langue des dialogues (Grok)</p>
-            <select id="languageSelect" class="input-dark w-full px-3 py-2 rounded-xl text-sm">
-              <option value="Français">Français</option>
+            <label for="languageSelect" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-zinc-400">Langue dialogue (100 % verbatim)</label>
+            <select id="languageSelect" class="w-full rounded-xl border border-white/10 bg-studio-bg px-3 py-2 text-xs text-white">
+              <option value="Français" selected>Français</option>
               <option value="Anglais">Anglais</option>
               <option value="Espagnol">Espagnol</option>
               <option value="Portugais">Portugais</option>
               <option value="Arabe">Arabe</option>
-              <option value="Autre">Autre…</option>
+              <option value="other">Autre...</option>
             </select>
-            <input id="customLangInput" type="text" placeholder="Précise la langue…" class="hidden input-dark w-full px-3 py-1.5 rounded-lg text-xs mt-2" />
+            <input id="customLanguageInput" type="text" placeholder="Ex. Italien, Wolof..." class="hidden mt-1.5 w-full rounded-xl border border-white/10 bg-studio-bg px-3 py-2 text-xs text-white" />
           </div>
 
           <div>
-            <p class="text-xs font-semibold text-zinc-300 mb-1.5">Remplacements (optionnel)</p>
-            <input id="swapsInput" type="text" placeholder="Ex. Pomme → Poire (H), Cerise → Fraise (F)" class="input-dark w-full px-3 py-2 rounded-xl text-xs" />
+            <label for="characterSwaps" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-zinc-400">Indications swaps (opt.)</label>
+            <textarea id="characterSwaps" rows="2" placeholder="Père -> Poire adulte mince..." class="w-full rounded-xl border border-white/10 bg-studio-bg px-3 py-2 text-xs text-white"></textarea>
           </div>
 
-          <label class="flex items-center justify-between cursor-pointer pt-1">
-            <span class="text-xs font-medium text-zinc-200">Reformuler les paroles (100 % original)</span>
-            <input id="rephraseToggle" type="checkbox" checked class="w-4 h-4 accent-orange-500" />
-          </label>
+          <!-- Upload Clip -->
+          <div class="border-t border-white/10 pt-3 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-orange-400">+ Ajouter un Clip</span>
+              <span class="text-[10px] text-zinc-400">≤ 150 Mo · ≤ 10 s rec.</span>
+            </div>
+            <div id="dropZone" class="cursor-pointer rounded-xl border-2 border-dashed border-white/15 bg-studio-bg px-4 py-5 text-center hover:border-orange-500">
+              <input id="videoInput" type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v,.webm" class="hidden" />
+              <p class="text-xs font-semibold text-white">📤 Glisser ou choisir le MP4</p>
+              <p id="fileMeta" class="mt-1 text-[11px] text-zinc-500">Clip 1, Clip 2, ..., Clip N</p>
+            </div>
+            <video id="videoPreview" controls playsinline class="hidden max-h-40 w-full rounded-xl border border-white/10 bg-black object-contain"></video>
 
-          <div id="analyzeError" class="hidden p-3 rounded-xl bg-red-500/15 border border-red-500/40 text-red-200 text-xs break-words overflow-x-auto"></div>
+            <!-- Real-time Upload & Background Progress Bar -->
+            <div id="progressWrap" class="hidden space-y-1">
+              <div class="flex justify-between text-[11px]">
+                <span id="progressLabel" class="text-orange-300 font-semibold">Upload...</span>
+                <span id="progressPct" class="font-bold text-white">0%</span>
+              </div>
+              <div class="h-2 w-full overflow-hidden rounded-full bg-zinc-800">
+                <div id="progressBar" class="h-full bg-[#f97316] transition-all duration-200" style="width:0%"></div>
+              </div>
+            </div>
 
-          <button id="btnAnalyze" class="btn-orange w-full py-3 rounded-xl font-bold text-black text-sm shadow-lg">
-            Analyser & Générer
-          </button>
-        </div>
+            <button id="uploadClipBtn" type="button" class="w-full rounded-xl bg-[#f97316] py-3 text-sm font-extrabold text-white hover:bg-[#ea580c] disabled:opacity-50">
+              Analyser ce clip (v5.0)
+            </button>
+          </div>
+        </section>
       </aside>
 
-      <!-- RIGHT WORKSPACE -->
-      <section class="lg:col-span-8 space-y-4">
-        <div id="emptyState" class="card rounded-2xl p-8 text-center">
-          <p class="text-lg font-bold">Prêt à créer</p>
-          <p class="text-sm text-zinc-400 mt-1">Ajoute tes clés Gemini dans <span class="text-orange-400 font-semibold">Clés Gemini</span>, importe une vidéo MP4 puis lance l'analyse.</p>
+      <!-- RIGHT WORKSPACE: Clip Tabs + Casting Cards + Verbatim Scenes -->
+      <section class="lg:col-span-8 space-y-5">
+        <!-- Clips Bar -->
+        <div id="clipsBar" class="flex flex-wrap items-center gap-2 rounded-2xl border border-white/10 bg-studio-card p-3">
+          <span class="text-xs font-bold uppercase tracking-wider text-zinc-400 mr-1">Clips :</span>
+          <div id="clipTabs" class="flex flex-wrap gap-1.5"><span class="text-xs text-zinc-500">Aucun clip pour l'instant</span></div>
         </div>
 
-        <!-- PROGRESS BAR (UPLOAD % + BACKGROUND ANALYSIS %) -->
-        <div id="loadingState" class="hidden card rounded-2xl p-6 sm:p-8 space-y-4">
-          <div class="flex items-center justify-between gap-2">
-            <p id="progressTitle" class="font-bold text-base">Envoi de la vidéo…</p>
-            <span id="progressPercent" class="text-orange-400 font-black text-lg tabular-nums">0 %</span>
+        <!-- Step 1: Casting Verrouillé -->
+        <div id="castingSection" class="hidden rounded-2xl border border-orange-500/30 bg-studio-card p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-extrabold text-white">🎭 Casting Verrouillé du Projet</h2>
+              <p class="text-[11px] text-zinc-400">Étape 1 : valide les nouveaux personnages (nom, identité sans vêtements, tenue active &amp; portrait ref) puis débloque les scènes.</p>
+            </div>
+            <button id="finalizeClipBtn" type="button" class="hidden rounded-xl bg-emerald-500 px-4 py-2 text-xs font-extrabold text-zinc-950 hover:bg-emerald-400">✅ Finaliser les scènes</button>
           </div>
-          <div class="w-full h-3.5 rounded-full bg-zinc-900 border border-white/10 overflow-hidden">
-            <div id="progressBar" class="h-full btn-orange transition-all duration-300 ease-out" style="width: 0%"></div>
-          </div>
-          <p id="progressStep" class="text-xs text-zinc-300">Garde la page ouverte jusqu'à la fin de l'envoi (100 %).</p>
-          <p id="backgroundHint" class="hidden text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3">
-            Vidéo bien reçue par le serveur ! Tu peux fermer l'application : l'analyse continue en arrière-plan et sera sauvegardée dans <b>Mes Projets</b>.
-          </p>
+          <div id="castingGrid" class="grid grid-cols-1 gap-3 md:grid-cols-2"></div>
         </div>
 
-        <div id="resultArea" class="hidden space-y-4">
-          <div id="resultMeta" class="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-300"></div>
-          <div id="bibleCard" class="card rounded-2xl p-4 space-y-2"></div>
-          <div id="scenesGrid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
-          <div id="montageCard" class="card rounded-2xl p-4"></div>
+        <!-- Step 2: Scènes Finalisées (100% Verbatim) -->
+        <div id="scenesSection" class="hidden space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-studio-card p-3.5">
+            <div>
+              <h2 id="activeClipTitle" class="text-sm font-extrabold text-white"></h2>
+              <p id="activeClipMeta" class="text-[11px] text-zinc-400"></p>
+            </div>
+            <div class="flex gap-2">
+              <button id="copyAllMdBtn" type="button" class="rounded-lg border border-white/10 bg-studio-elevated px-3 py-1.5 text-[11px] font-bold text-white">📋 Copier MD</button>
+              <button id="downloadJsonBtn" type="button" class="rounded-lg border border-white/10 bg-studio-elevated px-3 py-1.5 text-[11px] font-bold text-orange-300">⬇️ JSON</button>
+            </div>
+          </div>
+          <div id="scenesGrid" class="grid grid-cols-1 gap-4 xl:grid-cols-2"></div>
+        </div>
+
+        <div id="emptyWorkspace" class="flex min-h-[340px] flex-col items-center justify-center rounded-2xl border border-dashed border-white/10 bg-studio-card/60 p-8 text-center">
+          <p class="text-3xl mb-2">🎬</p>
+          <p class="text-sm font-bold text-white">1 Projet = 1 Casting Verrouillé</p>
+          <p class="mt-1 max-w-md text-xs text-zinc-400">Importe ton Clip 1 à gauche. Gemini détectera d'abord le casting + le dialogue 100 % verbatim. Valide tes cartes personnages, puis génère les scènes de tous tes clips suivants sans jamais perdre tes visages ni tes tenues évolutives.</p>
         </div>
       </section>
     </main>
   </div>
 
-  <!-- MODAL: GEMINI 3 KEYS -->
-  <div id="geminiModal" class="hidden fixed inset-0 z-40 bg-black/75 flex items-center justify-center p-4">
-    <div class="card w-full max-w-lg rounded-2xl p-5 space-y-4">
-      <div class="flex items-center justify-between">
-        <h2 class="font-bold text-base">Pool de 3 clés Gemini (BYOK)</h2>
-        <button data-close="geminiModal" class="text-zinc-400 hover:text-white text-lg">✕</button>
+  <!-- ADMIN MODAL -->
+  <div id="adminModal" class="fixed inset-0 z-50 hidden flex items-center justify-center bg-black/80 p-4">
+    <div class="flex max-h-[85vh] w-full max-w-3xl flex-col rounded-2xl border border-white/10 bg-studio-card shadow-2xl">
+      <div class="flex items-center justify-between border-b border-white/10 px-5 py-3">
+        <h2 class="text-sm font-extrabold text-orange-400">🛡️ Admin — Utilisateurs &amp; Expiration J-30</h2>
+        <button id="closeAdminBtn" type="button" class="rounded-lg bg-studio-elevated px-2.5 py-1 text-xs text-zinc-300">Fermer</button>
       </div>
-      <p class="text-xs text-zinc-400">Stockées uniquement dans ton navigateur. Bascule automatique si quota (429) atteint. <a href="https://aistudio.google.com/apikey" target="_blank" class="text-orange-400 underline">Créer une clé gratuite</a></p>
-      <div id="geminiSlots" class="space-y-2.5"></div>
-      <div class="flex justify-end gap-2">
-        <button data-close="geminiModal" class="px-4 py-2 rounded-xl bg-zinc-800 text-xs font-semibold">Fermer</button>
-        <button id="saveGeminiBtn" class="btn-orange px-4 py-2 rounded-xl text-black text-xs font-bold">Enregistrer</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL: META KEY -->
-  <div id="metaModal" class="hidden fixed inset-0 z-40 bg-black/75 flex items-center justify-center p-4">
-    <div class="card w-full max-w-md rounded-2xl p-5 space-y-4">
-      <div class="flex items-center justify-between">
-        <h2 class="font-bold text-base">Clé API Meta (optionnelle)</h2>
-        <button data-close="metaModal" class="text-zinc-400 hover:text-white text-lg">✕</button>
-      </div>
-      <p class="text-xs text-zinc-400">Active le bouton <span class="text-orange-400 font-semibold">Générer (Meta)</span> (Muse Image 2 HD).</p>
-      <input id="metaKeyInput" type="password" placeholder="MODEL_API_KEY" class="input-dark w-full px-3 py-2 rounded-xl text-sm" />
-      <div class="flex justify-between gap-2">
-        <button id="clearMetaBtn" class="px-3 py-2 rounded-xl bg-zinc-900 border border-white/10 text-xs text-zinc-300">Effacer</button>
-        <button id="saveMetaBtn" class="btn-orange px-4 py-2 rounded-xl text-black text-xs font-bold">Enregistrer</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL: PROJECTS -->
-  <div id="projectsModal" class="hidden fixed inset-0 z-40 bg-black/75 flex items-center justify-center p-4">
-    <div class="card w-full max-w-lg rounded-2xl p-5 space-y-4 max-h-[85vh] overflow-y-auto">
-      <div class="flex items-center justify-between">
-        <h2 class="font-bold text-base">Mes Projets</h2>
-        <button data-close="projectsModal" class="text-zinc-400 hover:text-white text-lg">✕</button>
-      </div>
-      <button id="btnNewProject" class="btn-orange w-full py-2 rounded-xl text-black text-xs font-bold">+ Nouveau projet</button>
-      <div id="projectsList" class="space-y-2"></div>
-    </div>
-  </div>
-
-  <!-- MODAL: ADMIN (LOCKED BY SECRET CODE) -->
-  <div id="adminModal" class="hidden fixed inset-0 z-40 bg-black/80 flex items-center justify-center p-4">
-    <div class="card w-full max-w-2xl rounded-2xl p-5 space-y-4 max-h-[85vh] overflow-y-auto">
-      <div class="flex items-center justify-between">
-        <h2 class="font-bold text-base">Panel Administrateur</h2>
-        <button data-close="adminModal" class="text-zinc-400 hover:text-white text-lg">✕</button>
-      </div>
-
-      <div id="adminLockBox" class="space-y-3 p-4 rounded-xl bg-zinc-950 border border-orange-500/30">
-        <p class="text-xs text-zinc-300">Entre ton <span class="text-orange-400 font-bold">code secret Admin</span> pour déverrouiller la gestion des inscriptions et des jours J-30.</p>
-        <div id="adminLockErr" class="hidden text-xs text-red-300 bg-red-500/15 border border-red-500/40 rounded-lg p-2"></div>
+      <div id="adminCodeGate" class="hidden p-5 space-y-3">
+        <p class="text-xs text-zinc-300">Entre le code d'accès administrateur (`ADMIN_ACCESS_CODE`) :</p>
         <div class="flex gap-2">
-          <input id="adminCodeInput" type="password" placeholder="Code secret Admin" class="input-dark flex-1 px-3 py-2 rounded-xl text-sm" />
-          <button id="btnUnlockAdmin" class="btn-orange px-4 py-2 rounded-xl text-black text-xs font-bold">Déverrouiller</button>
+          <input id="adminCodeInput" type="password" class="flex-1 rounded-xl border border-white/10 bg-studio-bg px-3 py-2 text-xs text-white" />
+          <button id="verifyAdminCodeBtn" type="button" class="rounded-xl bg-[#f97316] px-4 py-2 text-xs font-bold text-white">Valider</button>
         </div>
       </div>
-
-      <div id="adminUsersList" class="hidden space-y-2"></div>
+      <div id="adminBody" class="flex flex-1 flex-col overflow-hidden">
+        <div class="flex gap-2 border-b border-white/10 px-5 py-2">
+          <button data-astatus="pending" class="admin-tab rounded-lg bg-orange-500/20 px-3 py-1 text-xs font-bold text-orange-300">En attente</button>
+          <button data-astatus="approved" class="admin-tab rounded-lg px-3 py-1 text-xs font-bold text-zinc-400">Approuvés</button>
+          <button data-astatus="blocked" class="admin-tab rounded-lg px-3 py-1 text-xs font-bold text-zinc-400">Bloqués</button>
+        </div>
+        <div id="adminUsersList" class="overflow-y-auto p-5 space-y-2.5"></div>
+      </div>
     </div>
   </div>
 
-<script>
-const $ = (id) => document.getElementById(id);
-let currentUser = null;
-let currentProjectId = null;
-let currentFormat = "tiktok_9_16";
-let currentResult = null;
-let selectedFile = null;
-let adminCode = sessionStorage.getItem("fs_admin_code") || "";
-let pollTimer = null;
+  <script>
+    const GEMINI_POOL_KEY = 'fruit_v4_gemini_pool';
+    const META_KEY_STORAGE = 'fruit_v3_meta_api_key';
+    const MAX_UPLOAD_BYTES = 150 * 1024 * 1024;
+    const UNIV_LABELS = { auto: 'Auto', fruits_realistic: 'Fruits 3D', fruits_crystal: 'Cristal', cockroaches_3d: 'Cafards 3D', humans_cartoon: 'Humains Cartoon', humans_realistic: 'Humains Réalistes', custom: 'Autre' };
 
-function toast(msg) {
-  const el = $("toast");
-  el.textContent = msg;
-  el.classList.remove("hidden");
-  setTimeout(() => el.classList.add("hidden"), 2800);
-}
+    let currentUser = null;
+    let currentProject = null;
+    let characters = [];
+    let clips = [];
+    let activeClipId = null;
+    let selectedFile = null;
+    let pollTimer = null;
+    let adminCodeVerified = false;
+    let adminFilter = 'pending';
+    let toastTimer = null;
 
-function stopPolling() {
-  if (pollTimer) {
-    clearInterval(pollTimer);
-    pollTimer = null;
-  }
-}
+    function showToast(msg, isErr = false) {
+      const t = document.getElementById('toast');
+      const b = document.getElementById('toastBox');
+      document.getElementById('toastText').textContent = msg;
+      b.className = `rounded-xl px-4 py-2.5 text-xs font-bold shadow-2xl ${isErr ? 'bg-rose-500 text-white' : 'bg-emerald-500 text-zinc-950'}`;
+      t.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.classList.add('hidden'), 2600);
+    }
 
-function setProgressUI({ title, percent, step, showBgHint = false }) {
-  $("emptyState").classList.add("hidden");
-  $("resultArea").classList.add("hidden");
-  $("loadingState").classList.remove("hidden");
-  const pct = Math.max(0, Math.min(100, Math.round(percent)));
-  $("progressTitle").textContent = title || "Traitement en cours…";
-  $("progressPercent").textContent = `${pct} %`;
-  $("progressBar").style.width = `${pct}%`;
-  $("progressStep").textContent = step || "";
-  $("backgroundHint").classList.toggle("hidden", !showBgHint);
-}
+    function esc(s) {
+      return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
 
-function startPollingProject(projectId) {
-  stopPolling();
-  localStorage.setItem("fs_last_job_project_id", String(projectId));
+    async function copyText(txt, label = 'Copié !') {
+      try { await navigator.clipboard.writeText(txt); } catch {
+        const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+              }
+      showToast(label);
+    }
 
-  const checkOnce = async () => {
-    try {
-      const res = await fetch(`/api/projects/${projectId}/status`);
-      if (!res.ok) return;
-      const { project } = await res.json();
-      if (!project) return;
+    // ─── Pool 3 clés Gemini BYOK ──────────────────────────────────────────
+    function loadPool() {
+      try { const p = JSON.parse(localStorage.getItem(GEMINI_POOL_KEY) || 'null'); if (Array.isArray(p) && p.length === 3) return p; } catch {}
+      return [{ index: 1, label: 'Clé 1', key: '', enabled: true }, { index: 2, label: 'Clé 2', key: '', enabled: true }, { index: 3, label: 'Clé 3', key: '', enabled: true }];
+    }
+    function getActivePool() {
+      return loadPool().filter((x) => x.enabled && (x.key || '').trim()).map((x) => ({ index: x.index, key: x.key.trim() }));
+    }
+    function renderPool() {
+      const pool = loadPool();
+      const el = document.getElementById('geminiPoolCards');
+      el.innerHTML = pool.map((s, i) => `
+        <div class="rounded-xl border border-white/10 bg-studio-bg p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <input data-gl="${i}" type="text" value="${esc(s.label)}" class="w-24 bg-transparent text-xs font-bold text-orange-300" />
+            <label class="text-[11px] text-zinc-400"><input data-ge="${i}" type="checkbox" ${s.enabled ? 'checked' : ''} class="accent-orange-500" /> Active</label>
+          </div>
+          <input data-gk="${i}" type="password" value="${esc(s.key)}" placeholder="AIzaSy..." class="w-full rounded-lg border border-white/10 bg-studio-card px-2.5 py-1.5 text-xs text-white" />
+        </div>`).join('');
+      const cnt = getActivePool().length;
+      document.getElementById('geminiPillText').textContent = `Gemini (${cnt}/3)`;
+      document.getElementById('geminiDot').className = `h-2 w-2 rounded-full ${cnt > 0 ? 'bg-emerald-400' : 'bg-orange-500'}`;
+    }
+    document.getElementById('saveGeminiPoolBtn').addEventListener('click', () => {
+      const next = [0,1,2].map((i) => ({
+        index: i+1, label: document.querySelector(`[data-gl="${i}"]`).value.trim() || `Clé ${i+1}`,
+        key: document.querySelector(`[data-gk="${i}"]`).value.trim(), enabled: document.querySelector(`[data-ge="${i}"]`).checked
+      }));
+      localStorage.setItem(GEMINI_POOL_KEY, JSON.stringify(next));
+      renderPool(); document.getElementById('geminiDrawer').classList.add('hidden'); showToast('Pool sauvegardé ✓');
+    });
 
-      if (project.analysis_status === "processing") {
-        setProgressUI({
-          title: "Analyse Gemini en cours…",
-          percent: project.analysis_progress || 10,
-          step: project.analysis_step || "Analyse en arrière-plan…",
-          showBgHint: true,
-        });
-      } else if (project.analysis_status === "done" && project.result_json) {
-        stopPolling();
-        localStorage.removeItem("fs_last_job_project_id");
-        currentProjectId = project.id;
-        currentResult = project.result_json;
-        $("projectTitleInput").value = project.title || currentResult.title || "Projet";
-        $("btnAnalyze").disabled = false;
-        $("loadingState").classList.add("hidden");
-        renderResult(currentResult);
-        toast(project.failover_occurred ? `Réussi avec Clé ${project.used_key_index} (bascule auto) !` : `Analyse terminée & sauvegardée !`);
-      } else if (project.analysis_status === "error") {
-        stopPolling();
-        localStorage.removeItem("fs_last_job_project_id");
-        $("btnAnalyze").disabled = false;
-        $("loadingState").classList.add("hidden");
-        $("emptyState").classList.remove("hidden");
-        $("analyzeError").textContent = project.analysis_error || "Erreur d'analyse.";
-        $("analyzeError").classList.remove("hidden");
+    function refreshMetaBadge() {
+      const k = (localStorage.getItem(META_KEY_STORAGE) || '').trim();
+      document.getElementById('metaKeyInput').value = k;
+      document.getElementById('metaDot').className = `h-2 w-2 rounded-full ${k ? 'bg-[#f97316]' : 'bg-zinc-500'}`;
+      document.getElementById('metaPillText').textContent = k ? 'Meta Muse ✓' : 'Meta Muse';
+    }
+    document.getElementById('saveMetaKeyBtn').addEventListener('click', () => {
+      localStorage.setItem(META_KEY_STORAGE, document.getElementById('metaKeyInput').value.trim());
+      refreshMetaBadge(); document.getElementById('metaDrawer').classList.add('hidden'); showToast('Clé Meta enregistrée ✓');
+    });
+    document.getElementById('clearMetaKeyBtn').addEventListener('click', () => {
+      localStorage.removeItem(META_KEY_STORAGE); refreshMetaBadge(); showToast('Clé Meta effacée');
+    });
+
+    const drawers = ['projectsDrawer', 'geminiDrawer', 'metaDrawer'];
+    function toggleDrawer(id) {
+      const target = document.getElementById(id);
+      const open = target.classList.contains('hidden');
+      drawers.forEach((d) => document.getElementById(d).classList.add('hidden'));
+      if (open) target.classList.remove('hidden');
+      if (id === 'projectsDrawer' && open) loadProjectsList();
+    }
+    document.getElementById('projectsPillBtn').addEventListener('click', () => toggleDrawer('projectsDrawer'));
+    document.getElementById('geminiPillBtn').addEventListener('click', () => toggleDrawer('geminiDrawer'));
+    document.getElementById('metaPillBtn').addEventListener('click', () => toggleDrawer('metaDrawer'));
+
+    // ─── Auth ─────────────────────────────────────────────────────────────
+    function showAuthAlert(msg, ok = false) {
+      const a = document.getElementById('authAlert');
+      a.textContent = msg;
+      a.className = `rounded-xl border px-3.5 py-2.5 text-xs font-medium ${ok ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200' : 'border-rose-500/40 bg-rose-500/10 text-rose-200'}`;
+      a.classList.remove('hidden');
+    }
+    document.getElementById('tabLogin').addEventListener('click', () => {
+      document.getElementById('loginForm').classList.remove('hidden'); document.getElementById('registerForm').classList.add('hidden');
+      document.getElementById('tabLogin').className = 'rounded-lg bg-studio-elevated py-2 text-xs font-bold text-white';
+      document.getElementById('tabRegister').className = 'rounded-lg py-2 text-xs font-bold text-zinc-400';
+    });
+    document.getElementById('tabRegister').addEventListener('click', () => {
+      document.getElementById('registerForm').classList.remove('hidden'); document.getElementById('loginForm').classList.add('hidden');
+      document.getElementById('tabRegister').className = 'rounded-lg bg-studio-elevated py-2 text-xs font-bold text-white';
+      document.getElementById('tabLogin').className = 'rounded-lg py-2 text-xs font-bold text-zinc-400';
+    });
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const r = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: document.getElementById('loginEmail').value, password: document.getElementById('loginPassword').value }) });
+      const d = await r.json();
+      if (!r.ok) return showAuthAlert(d.detail || 'Erreur');
+      enterApp(d.user);
+    });
+    document.getElementById('registerForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const r = await fetch('/api/auth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: document.getElementById('regName').value, email: document.getElementById('regEmail').value, password: document.getElementById('regPassword').value }) });
+      const d = await r.json();
+      if (!r.ok) return showAuthAlert(d.detail || 'Erreur');
+      showAuthAlert(d.message, true);
+    });
+    document.getElementById('logoutBtn').addEventListener('click', async () => {
+      await fetch('/api/auth/logout', { method: 'POST' });
+      location.reload();
+    });
+
+    function enterApp(user) {
+      currentUser = user;
+      document.getElementById('authScreen').classList.add('hidden');
+      document.getElementById('appShell').classList.remove('hidden');
+      document.getElementById('adminBtn').classList.toggle('hidden', user.role !== 'admin');
+      renderPool(); refreshMetaBadge();
+    }
+
+    async function bootstrap() {
+      const r = await fetch('/api/auth/me');
+      if (r.ok) {
+        const d = await r.json();
+        enterApp(d.user);
+        const pr = await fetch('/api/projects');
+        if (pr.ok) {
+          const { projects } = await pr.json();
+          if (projects.length) openProject(projects[0].id);
+        }
       }
-    } catch {}
-  };
+    }
 
-  checkOnce();
-  pollTimer = setInterval(checkOnce, 2500);
-}
-
-function getGeminiPool() {
-  try {
-    const raw = JSON.parse(localStorage.getItem("fs_gemini_pool") || "null");
-    if (Array.isArray(raw) && raw.length === 3) return raw;
-  } catch {}
-  return [
-    { key: "", enabled: true, label: "Clé 1" },
-    { key: "", enabled: true, label: "Clé 2" },
-    { key: "", enabled: true, label: "Clé 3" },
-  ];
-}
-
-function getActiveGeminiKeys() {
-  return getGeminiPool().filter((s) => s.enabled && s.key.trim()).map((s) => s.key.trim());
-}
-
-function refreshKeyBadges() {
-  $("geminiCountBadge").textContent = `${getActiveGeminiKeys().length}/3`;
-  const mk = (localStorage.getItem("fs_meta_key") || "").trim();
-  $("metaBadge").textContent = mk ? "✓" : "off";
-  $("metaBadge").className = mk ? "ml-1 text-emerald-400 font-bold" : "ml-1 text-zinc-400";
-}
-
-function renderGeminiSlots() {
-  const pool = getGeminiPool();
-  $("geminiSlots").innerHTML = pool.map((s, i) => `
-    <div class="p-3 rounded-xl bg-zinc-950 border border-white/10 space-y-2">
-      <div class="flex items-center justify-between">
-        <span class="text-xs font-bold text-orange-400">Clé ${i + 1}</span>
-        <label class="flex items-center gap-1.5 text-xs cursor-pointer">
-          <input type="checkbox" data-slot-enabled="${i}" ${s.enabled ? "checked" : ""} class="accent-orange-500" />
-          Active
-        </label>
-      </div>
-      <input type="password" data-slot-key="${i}" value="${(s.key || "").replace(/"/g, "&quot;")}" placeholder="AIza..." class="input-dark w-full px-3 py-1.5 rounded-lg text-xs" />
-    </div>
-  `).join("");
-}
-
-function getSelectedUniverses() {
-  return [...document.querySelectorAll(".univ-cb:checked")].map((c) => c.value);
-}
-
-function updateUniverseSummary() {
-  const vals = getSelectedUniverses();
-  const labels = {
-    auto: "Auto",
-    fruits_realistic: "Fruits 3D",
-    fruits_crystal: "Cristal",
-    cockroaches_3d: "Cafards 3D",
-    humans_cartoon: "Humains Cartoon",
-    humans_realistic: "Humains Réalistes",
-  };
-  const custom = $("customUniverseInput").value.trim();
-  const parts = vals.map((v) => labels[v] || v);
-  if (custom) parts.push(custom);
-  $("universeSummary").textContent = parts.length ? parts.join(", ") : "Auto (fidèle à la vidéo)";
-}
-
-function getOutputLanguage() {
-  return $("languageSelect").value === "Autre"
-    ? ($("customLangInput").value.trim() || "Français")
-    : $("languageSelect").value;
-}
-
-function updateDaysBadge(user) {
-  const badge = $("daysLeftBadge");
-  if (user.role === "admin" || user.days_left === null || user.days_left === undefined) {
-    badge.classList.add("hidden");
-    return;
-  }
-  badge.classList.remove("hidden");
-  if (user.days_left <= 0) {
-    badge.textContent = "Expiré";
-    badge.className = "px-2 py-0.5 rounded-full text-[11px] font-bold bg-red-500/20 text-red-300 border border-red-500/40";
-  } else if (user.days_left <= 5) {
-    badge.textContent = `J-${user.days_left}`;
-    badge.className = "px-2 py-0.5 rounded-full text-[11px] font-bold bg-orange-500/20 text-orange-300 border border-orange-500/40";
-  } else {
-    badge.textContent = `J-${user.days_left}`;
-    badge.className = "px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40";
-  }
-}
-
-function showApp(user) {
-  currentUser = user;
-  $("authScreen").classList.add("hidden");
-  $("appScreen").classList.remove("hidden");
-  $("btnAdmin").classList.toggle("hidden", user.role !== "admin");
-  updateDaysBadge(user);
-  refreshKeyBadges();
-
-  const lastJobId = localStorage.getItem("fs_last_job_project_id");
-  if (lastJobId) startPollingProject(Number(lastJobId));
-}
-
-function showAuth() {
-  stopPolling();
-  currentUser = null;
-  $("appScreen").classList.add("hidden");
-  $("authScreen").classList.remove("hidden");
-}
-
-function setAuthAlert(msg, ok = false) {
-  const el = $("authAlert");
-  el.textContent = msg;
-  el.className = `mb-4 p-3 rounded-xl text-sm break-words ${ok ? "bg-emerald-500/15 border border-emerald-500/40 text-emerald-200" : "bg-red-500/15 border border-red-500/40 text-red-200"}`;
-}
-
-$("tabLogin").onclick = () => {
-  $("loginForm").classList.remove("hidden");
-  $("registerForm").classList.add("hidden");
-  $("tabLogin").className = "py-2 rounded-lg text-sm font-semibold bg-orange-500 text-black";
-  $("tabRegister").className = "py-2 rounded-lg text-sm font-semibold text-zinc-400";
-  $("authAlert").classList.add("hidden");
-};
-$("tabRegister").onclick = () => {
-  $("registerForm").classList.remove("hidden");
-  $("loginForm").classList.add("hidden");
-  $("tabRegister").className = "py-2 rounded-lg text-sm font-semibold bg-orange-500 text-black";
-  $("tabLogin").className = "py-2 rounded-lg text-sm font-semibold text-zinc-400";
-  $("authAlert").classList.add("hidden");
-};
-
-$("loginForm").onsubmit = async (e) => {
-  e.preventDefault();
-  const res = await fetch("/api/auth/login", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email: $("loginEmail").value, password: $("loginPassword").value }),
-  });
-  const data = await res.json();
-  if (!res.ok) return setAuthAlert(data.detail || "Erreur de connexion");
-  showApp(data.user);
-};
-
-$("registerForm").onsubmit = async (e) => {
-  e.preventDefault();
-  const res = await fetch("/api/auth/register", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name: $("regName").value, email: $("regEmail").value, password: $("regPassword").value }),
-  });
-  const data = await res.json();
-  if (!res.ok) return setAuthAlert(data.detail || "Erreur d'inscription");
-  setAuthAlert(data.message, true);
-  $("registerForm").reset();
-};
-
-$("btnLogout").onclick = async () => {
-  await fetch("/api/auth/logout", { method: "POST" });
-  sessionStorage.removeItem("fs_admin_code");
-  adminCode = "";
-  showAuth();
-};
-
-document.querySelectorAll("[data-close]").forEach((btn) => {
-  btn.onclick = () => $(btn.dataset.close).classList.add("hidden");
-});
-
-$("btnGeminiKeys").onclick = () => { renderGeminiSlots(); $("geminiModal").classList.remove("hidden"); };
-$("saveGeminiBtn").onclick = () => {
-  const next = [0, 1, 2].map((i) => ({
-    label: `Clé ${i + 1}`,
-    enabled: document.querySelector(`[data-slot-enabled="${i}"]`).checked,
-    key: document.querySelector(`[data-slot-key="${i}"]`).value.trim(),
-  }));
-  localStorage.setItem("fs_gemini_pool", JSON.stringify(next));
-  refreshKeyBadges();
-  $("geminiModal").classList.add("hidden");
-  toast("Clés Gemini enregistrées !");
-};
-
-$("btnMetaKey").onclick = () => {
-  $("metaKeyInput").value = localStorage.getItem("fs_meta_key") || "";
-  $("metaModal").classList.remove("hidden");
-};
-$("saveMetaBtn").onclick = () => {
-  localStorage.setItem("fs_meta_key", $("metaKeyInput").value.trim());
-  refreshKeyBadges();
-  $("metaModal").classList.add("hidden");
-  toast("Clé Meta enregistrée !");
-};
-$("clearMetaBtn").onclick = () => {
-  localStorage.removeItem("fs_meta_key");
-  $("metaKeyInput").value = "";
-  refreshKeyBadges();
-  toast("Clé Meta effacée.");
-};
-
-document.querySelectorAll(".format-btn").forEach((btn) => {
-  btn.onclick = () => {
-    currentFormat = btn.dataset.format;
-    document.querySelectorAll(".format-btn").forEach((b) => {
-      b.className = b === btn
-        ? "format-btn py-2 px-2 rounded-xl text-xs font-bold bg-orange-500 text-black border border-orange-500"
-        : "format-btn py-2 px-2 rounded-xl text-xs font-semibold bg-zinc-900 text-zinc-300 border border-white/10";
+    // ─── Admin Modal ──────────────────────────────────────────────────────
+    document.getElementById('adminBtn').addEventListener('click', async () => {
+      document.getElementById('adminModal').classList.remove('hidden');
+      if (!adminCodeVerified) {
+        const hr = await fetch('/health'); const h = await hr.json();
+        if (h.admin_code_configured) {
+          document.getElementById('adminCodeGate').classList.remove('hidden');
+          document.getElementById('adminBody').classList.add('hidden');
+          return;
+        }
+        adminCodeVerified = true;
+      }
+      document.getElementById('adminCodeGate').classList.add('hidden');
+      document.getElementById('adminBody').classList.remove('hidden');
+      loadAdminUsers(adminFilter);
     });
-  };
-});
-
-$("universeToggleBtn").onclick = () => $("universeMenu").classList.toggle("hidden");
-document.querySelectorAll(".univ-cb").forEach((cb) => {
-  cb.onchange = () => {
-    if (cb.value === "auto" && cb.checked) {
-      document.querySelectorAll(".univ-cb").forEach((o) => { if (o !== cb) o.checked = false; });
-    } else if (cb.value !== "auto" && cb.checked) {
-      const autoCb = document.querySelector('.univ-cb[value="auto"]');
-      if (autoCb) autoCb.checked = false;
-    }
-    updateUniverseSummary();
-  };
-});
-$("customUniverseInput").oninput = updateUniverseSummary;
-$("languageSelect").onchange = () => {
-  $("customLangInput").classList.toggle("hidden", $("languageSelect").value !== "Autre");
-};
-
-$("videoInput").onchange = (e) => {
-  const file = e.target.files?.[0];
-  if (!file) return;
-  selectedFile = file;
-  $("videoPlaceholder").classList.add("hidden");
-  const vid = $("videoPreview");
-  vid.src = URL.createObjectURL(file);
-  vid.classList.remove("hidden");
-  $("videoName").textContent = `${file.name} (${(file.size / 1024 / 1024).toFixed(1)} Mo)`;
-  $("videoName").classList.remove("hidden");
-};
-
-// PROJECTS
-async function loadProjects() {
-  const res = await fetch("/api/projects");
-  const data = await res.json();
-  const list = data.projects || [];
-  $("projectsList").innerHTML = list.length ? list.map((p) => {
-    let statusBadge = "";
-    if (p.analysis_status === "processing") {
-      statusBadge = `<span class="px-2 py-0.5 rounded-full bg-orange-500/20 text-orange-300 text-[10px] font-bold">En cours · ${p.analysis_progress || 0}%</span>`;
-    } else if (p.analysis_status === "done") {
-      statusBadge = `<span class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">Terminé</span>`;
-    } else if (p.analysis_status === "error") {
-      statusBadge = `<span class="px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 text-[10px] font-bold">Erreur</span>`;
-    }
-    return `
-      <div class="p-3 rounded-xl bg-zinc-950 border border-white/10 flex items-center justify-between gap-2">
-        <div class="min-w-0 cursor-pointer flex-1" onclick='openProject(${JSON.stringify(p).replace(/'/g, "&#39;")})'>
-          <div class="flex items-center gap-2">
-            <p class="text-sm font-semibold truncate">${p.title}</p>
-            ${statusBadge}
-          </div>
-          <p class="text-xs text-zinc-400 mt-0.5">${p.platform_format === "youtube_16_9" ? "YouTube 16:9" : "TikTok 9:16"} · ${p.output_language}</p>
-        </div>
-        <button onclick="deleteProject(${p.id})" class="px-2.5 py-1 rounded-lg bg-red-500/15 text-red-300 text-xs">Suppr</button>
-      </div>
-    `;
-  }).join("") : '<p class="text-xs text-zinc-400 text-center py-4">Aucun projet sauvegardé.</p>';
-}
-
-window.openProject = (p) => {
-  currentProjectId = p.id;
-  $("projectTitleInput").value = p.title;
-  currentFormat = p.platform_format || "tiktok_9_16";
-  $("projectsModal").classList.add("hidden");
-  $("analyzeError").classList.add("hidden");
-
-  if (p.analysis_status === "processing") {
-    startPollingProject(p.id);
-    toast("Suivi de l'analyse repris !");
-    return;
-  }
-  stopPolling();
-  $("loadingState").classList.add("hidden");
-  if (p.analysis_status === "error" && p.analysis_error) {
-    $("analyzeError").textContent = p.analysis_error;
-    $("analyzeError").classList.remove("hidden");
-  }
-  if (p.result_json) {
-    currentResult = p.result_json;
-    renderResult(currentResult);
-    toast("Projet chargé !");
-  } else {
-    currentResult = null;
-    $("resultArea").classList.add("hidden");
-    $("emptyState").classList.remove("hidden");
-  }
-};
-
-window.deleteProject = async (id) => {
-  await fetch(`/api/projects/${id}`, { method: "DELETE" });
-  if (currentProjectId === id) {
-    currentProjectId = null;
-    stopPolling();
-  }
-  if (localStorage.getItem("fs_last_job_project_id") === String(id)) {
-    localStorage.removeItem("fs_last_job_project_id");
-  }
-  loadProjects();
-};
-
-$("btnProjects").onclick = () => { loadProjects(); $("projectsModal").classList.remove("hidden"); };
-$("btnNewProject").onclick = () => {
-  stopPolling();
-  currentProjectId = null;
-  currentResult = null;
-  $("projectTitleInput").value = "Nouveau projet";
-  $("loadingState").classList.add("hidden");
-  $("resultArea").classList.add("hidden");
-  $("emptyState").classList.remove("hidden");
-  $("projectsModal").classList.add("hidden");
-};
-
-async function saveCurrentProject(resultOverride = null) {
-  const payload = {
-    title: $("projectTitleInput").value.trim() || "Nouveau projet",
-    platform_format: currentFormat,
-    character_universes: getSelectedUniverses(),
-    output_language: getOutputLanguage(),
-    rephrase_enabled: $("rephraseToggle").checked,
-    result_json: resultOverride ?? currentResult,
-  };
-  const url = currentProjectId ? `/api/projects/${currentProjectId}` : "/api/projects";
-  const method = currentProjectId ? "PUT" : "POST";
-  const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-  if (res.ok) {
-    const data = await res.json();
-    currentProjectId = data.project.id;
-    toast("Projet sauvegardé !");
-  }
-}
-$("btnSaveProject").onclick = () => saveCurrentProject();
-
-// ADMIN (Protected by Secret Code)
-async function loadAdminUsers() {
-  $("adminLockErr").classList.add("hidden");
-  const res = await fetch("/api/admin/users", {
-    headers: { "X-Admin-Code": adminCode },
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    adminCode = "";
-    sessionStorage.removeItem("fs_admin_code");
-    $("adminUsersList").classList.add("hidden");
-    $("adminLockBox").classList.remove("hidden");
-    $("adminLockErr").textContent = data.detail || "Code secret invalide.";
-    $("adminLockErr").classList.remove("hidden");
-    return false;
-  }
-  $("adminLockBox").classList.add("hidden");
-  $("adminUsersList").classList.remove("hidden");
-  $("adminUsersList").innerHTML = (data.users || []).map((u) => {
-    const dayTag = u.role === "admin"
-      ? '<span class="text-orange-300 font-bold">ADMIN (illimité)</span>'
-      : (u.days_left === null ? "En attente" : (u.days_left <= 0 ? '<span class="text-red-400 font-bold">Expiré (J-0)</span>' : `<span class="text-emerald-400 font-bold">J-${u.days_left}</span>`));
-    return `
-      <div class="p-3 rounded-xl bg-zinc-950 border border-white/10 space-y-2 text-xs">
-        <div class="flex flex-wrap items-center justify-between gap-2">
+    document.getElementById('verifyAdminCodeBtn').addEventListener('click', async () => {
+      const r = await fetch('/api/admin/verify-code', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: document.getElementById('adminCodeInput').value }) });
+      if (!r.ok) { showToast('Code admin invalide', true); return; }
+      adminCodeVerified = true;
+      document.getElementById('adminCodeGate').classList.add('hidden');
+      document.getElementById('adminBody').classList.remove('hidden');
+      loadAdminUsers(adminFilter);
+    });
+    document.getElementById('closeAdminBtn').addEventListener('click', () => document.getElementById('adminModal').classList.add('hidden'));
+    document.querySelectorAll('.admin-tab').forEach((t) => t.addEventListener('click', () => {
+      adminFilter = t.dataset.astatus;
+      document.querySelectorAll('.admin-tab').forEach((b) => b.className = b === t ? 'admin-tab rounded-lg bg-orange-500/20 px-3 py-1 text-xs font-bold text-orange-300' : 'admin-tab rounded-lg px-3 py-1 text-xs font-bold text-zinc-400');
+      loadAdminUsers(adminFilter);
+    }));
+    async function loadAdminUsers(st) {
+      const r = await fetch(`/api/admin/users?status=${st}`);
+      const { users } = await r.json();
+      const box = document.getElementById('adminUsersList');
+      if (!users?.length) { box.innerHTML = '<p class="text-xs text-zinc-500">Aucun compte.</p>'; return; }
+      box.innerHTML = users.map((u) => `
+        <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-studio-bg p-3">
           <div>
-            <p class="font-bold text-white">${u.name} <span class="text-zinc-400">(${u.email})</span></p>
-            <p class="mt-0.5 text-zinc-400">Statut : <span class="text-white font-semibold">${u.status}</span> · ${dayTag}</p>
+            <p class="text-xs font-bold text-white">${esc(u.name)} <span class="text-zinc-500">(${u.role})</span></p>
+            <p class="text-[11px] text-zinc-400">${esc(u.email)} ${u.expires_at ? '· Exp: ' + new Date(u.expires_at).toLocaleDateString('fr-FR') : ''}</p>
           </div>
-        </div>
-        ${u.role !== "admin" ? `
-        <div class="flex flex-wrap gap-1.5 pt-1">
-          <button onclick="setUserStatus(${u.id},'approved')" class="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 font-semibold">Approuver (J-30)</button>
-          <button onclick="extendUserDays(${u.id},7)" class="px-2.5 py-1 rounded-lg bg-orange-500/20 text-orange-300 font-semibold">+7 j</button>
-          <button onclick="extendUserDays(${u.id},30)" class="px-2.5 py-1 rounded-lg bg-orange-500/20 text-orange-300 font-semibold">+30 j</button>
-          <button onclick="extendUserDays(${u.id},90)" class="px-2.5 py-1 rounded-lg bg-orange-500/20 text-orange-300 font-semibold">+90 j</button>
-          <button onclick="setUserStatus(${u.id},'blocked')" class="px-2.5 py-1 rounded-lg bg-zinc-800 text-zinc-300 font-semibold">Bloquer</button>
-          <button onclick="deleteAdminUser(${u.id})" class="px-2.5 py-1 rounded-lg bg-red-500/20 text-red-300 font-semibold">Suppr</button>
-        </div>` : ""}
-      </div>
-    `;
-  }).join("");
-  return true;
-}
+          <div class="flex flex-wrap gap-1">
+            ${u.status !== 'approved' ? `<button data-uid="${u.id}" data-act="approved" class="adm-act rounded bg-emerald-500/20 px-2 py-1 text-[10px] font-bold text-emerald-300">Approuver</button>` : ''}
+            ${u.role !== 'admin' ? `<button data-ext="${u.id}" data-d="7" class="adm-ext rounded bg-orange-500/15 px-2 py-1 text-[10px] font-bold text-orange-300">+7j</button>
+              <button data-ext="${u.id}" data-d="30" class="adm-ext rounded bg-orange-500/15 px-2 py-1 text-[10px] font-bold text-orange-300">+30j</button>
+              <button data-ext="${u.id}" data-d="90" class="adm-ext rounded bg-orange-500/15 px-2 py-1 text-[10px] font-bold text-orange-300">+90j</button>
+              <button data-uid="${u.id}" data-act="blocked" class="adm-act rounded bg-zinc-700 px-2 py-1 text-[10px] text-white">Bloquer</button>
+              <button data-del="${u.id}" class="adm-del rounded bg-rose-500/20 px-2 py-1 text-[10px] text-rose-300">Suppr.</button>` : ''}
+          </div>
+        </div>`).join('');
+      box.querySelectorAll('.adm-act').forEach((b) => b.onclick = async () => { await fetch(`/api/admin/users/${b.dataset.uid}/status`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: b.dataset.act }) }); loadAdminUsers(adminFilter); });
+      box.querySelectorAll('.adm-ext').forEach((b) => b.onclick = async () => { await fetch(`/api/admin/users/${b.dataset.ext}/extend`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ days: Number(b.dataset.d) }) }); showToast(`+${b.dataset.d} jours ajoutés`); loadAdminUsers(adminFilter); });
+      box.querySelectorAll('.adm-del').forEach((b) => b.onclick = async () => { await fetch(`/api/admin/users/${b.dataset.del}`, { method: 'DELETE' }); loadAdminUsers(adminFilter); });
+    }
 
-window.setUserStatus = async (id, status) => {
-  const res = await fetch(`/api/admin/users/${id}/status`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Admin-Code": adminCode },
-    body: JSON.stringify({ status }),
-  });
-  if (res.ok) { loadAdminUsers(); toast("Statut mis à jour."); }
-};
+    // ─── Projects & Controls ──────────────────────────────────────────────
+    function getSelectedUniverses() { return Array.from(document.querySelectorAll('.univ-cb:checked')).map((c) => c.value); }
+    function getOutputLanguage() { const v = document.getElementById('languageSelect').value; return v === 'other' ? (document.getElementById('customLanguageInput').value.trim() || 'Français') : v; }
 
-window.extendUserDays = async (id, days) => {
-  const res = await fetch(`/api/admin/users/${id}/extend`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Admin-Code": adminCode },
-    body: JSON.stringify({ days }),
-  });
-  if (res.ok) { loadAdminUsers(); toast(`+${days} jours ajoutés !`); }
-};
+    document.querySelectorAll('.format-btn').forEach((btn) => btn.addEventListener('click', () => {
+      document.getElementById('platformFormatInput').value = btn.dataset.format;
+      document.querySelectorAll('.format-btn').forEach((b) => b.className = b === btn ? 'format-btn rounded-lg bg-orange-500/20 py-2 text-xs font-bold text-orange-300 ring-1 ring-orange-500/60' : 'format-btn rounded-lg py-2 text-xs font-bold text-zinc-400');
+    }));
+    document.getElementById('universeDropdownBtn').addEventListener('click', () => document.getElementById('universeMenu').classList.toggle('hidden'));
+    document.querySelectorAll('.univ-cb').forEach((c) => c.addEventListener('change', () => {
+      if (c.value === 'auto' && c.checked) document.querySelectorAll('.univ-cb').forEach((x) => { if (x.value !== 'auto') x.checked = false; });
+      else if (c.value !== 'auto' && c.checked) document.querySelector('.univ-cb[value="auto"]').checked = false;
+      const vals = getSelectedUniverses();
+      document.getElementById('customUniverseInput').classList.toggle('hidden', !document.querySelector('.univ-cb[value="custom"]').checked);
+      document.getElementById('universeSummary').textContent = (vals.length ? vals : ['auto']).map((v) => UNIV_LABELS[v] || v).join(' + ');
+    }));
+    document.getElementById('languageSelect').addEventListener('change', (e) => document.getElementById('customLanguageInput').classList.toggle('hidden', e.target.value !== 'other'));
 
-window.deleteAdminUser = async (id) => {
-  const res = await fetch(`/api/admin/users/${id}`, {
-    method: "DELETE",
-    headers: { "X-Admin-Code": adminCode },
-  });
-  if (res.ok) { loadAdminUsers(); toast("Compte supprimé."); }
-};
+    async function loadProjectsList() {
+      const r = await fetch('/api/projects'); const { projects } = await r.json();
+      const box = document.getElementById('projectsList');
+      if (!projects?.length) { box.innerHTML = '<p class="text-xs text-zinc-500">Aucun projet.</p>'; return; }
+      box.innerHTML = projects.map((p) => `
+        <div class="flex items-center justify-between gap-2 rounded-xl border ${currentProject?.id === p.id ? 'border-orange-500' : 'border-white/10'} bg-studio-bg p-3">
+          <button data-op="${p.id}" class="text-left min-w-0 flex-1">
+            <p class="truncate text-xs font-bold text-white">${esc(p.title)}</p>
+            <p class="text-[10px] text-zinc-400">${p.character_count || 0} persos · ${p.clip_count || 0} clips</p>
+          </button>
+          <button data-dp="${p.id}" class="rounded bg-rose-500/15 px-2 py-1 text-[10px] text-rose-300">Suppr.</button>
+        </div>`).join('');
+      box.querySelectorAll('[data-op]').forEach((b) => b.onclick = () => { openProject(Number(b.dataset.op)); document.getElementById('projectsDrawer').classList.add('hidden'); });
+      box.querySelectorAll('[data-dp]').forEach((b) => b.onclick = async () => { await fetch(`/api/projects/${b.dataset.dp}`, { method: 'DELETE' }); if (currentProject?.id === Number(b.dataset.dp)) { currentProject = null; characters = []; clips = []; renderWorkspace(); } loadProjectsList(); });
+    }
 
-$("btnUnlockAdmin").onclick = async () => {
-  adminCode = $("adminCodeInput").value.trim();
-  if (!adminCode) return;
-  const ok = await loadAdminUsers();
-  if (ok) {
-    sessionStorage.setItem("fs_admin_code", adminCode);
-    $("adminCodeInput").value = "";
-  }
-};
+    async function ensureProject() {
+      if (currentProject) return currentProject;
+      const r = await fetch('/api/projects', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: document.getElementById('projectTitleInput').value.trim() || 'Nouveau projet',
+          platform_format: document.getElementById('platformFormatInput').value,
+          character_universes: getSelectedUniverses(),
+          output_language: getOutputLanguage()
+        })
+      });
+      const d = await r.json();
+      currentProject = d.project; characters = []; clips = [];
+      return currentProject;
+    }
 
-$("btnAdmin").onclick = () => {
-  $("adminModal").classList.remove("hidden");
-  if (adminCode) {
-    loadAdminUsers();
-  } else {
-    $("adminUsersList").classList.add("hidden");
-    $("adminLockBox").classList.remove("hidden");
-    $("adminLockErr").classList.add("hidden");
-  }
-};
-
-// ANALYZE WITH REAL UPLOAD % + BACKGROUND POLLING
-$("btnAnalyze").onclick = () => {
-  $("analyzeError").classList.add("hidden");
-  if (!selectedFile) {
-    $("analyzeError").textContent = "Importe d'abord une vidéo MP4.";
-    return $("analyzeError").classList.remove("hidden");
-  }
-  stopPolling();
-
-  const activeKeys = getActiveGeminiKeys();
-  const fd = new FormData();
-  fd.append("video", selectedFile);
-  fd.append("platform_format", currentFormat);
-  fd.append("character_universes", JSON.stringify(getSelectedUniverses()));
-  fd.append("custom_universe", $("customUniverseInput").value.trim());
-  fd.append("swaps", $("swapsInput").value.trim());
-  fd.append("output_language", getOutputLanguage());
-  fd.append("rephrase_enabled", String($("rephraseToggle").checked));
-  fd.append("project_title", $("projectTitleInput").value.trim() || "Analyse en cours…");
-  if (currentProjectId) fd.append("project_id", String(currentProjectId));
-
-  $("btnAnalyze").disabled = true;
-  setProgressUI({
-    title: "Envoi de la vidéo…",
-    percent: 0,
-    step: "Préparation de l'envoi (garde la page ouverte jusqu'à 100 %).",
-    showBgHint: false,
-  });
-
-  const xhr = new XMLHttpRequest();
-  xhr.open("POST", "/api/analyze", true);
-  if (activeKeys.length) {
-    xhr.setRequestHeader("X-Gemini-Api-Keys", JSON.stringify(activeKeys));
-  }
-
-  xhr.upload.onprogress = (evt) => {
-    if (!evt.lengthComputable) return;
-    const pct = Math.round((evt.loaded / evt.total) * 100);
-    const loadedMb = (evt.loaded / 1024 / 1024).toFixed(1);
-    const totalMb = (evt.total / 1024 / 1024).toFixed(1);
-    setProgressUI({
-      title: pct < 100 ? "Envoi de la vidéo…" : "Envoi terminé · réception serveur…",
-      percent: pct,
-      step: `${loadedMb} Mo / ${totalMb} Mo envoyés`,
-      showBgHint: false,
+    document.getElementById('newProjectBtn').addEventListener('click', () => {
+      currentProject = null; characters = []; clips = []; activeClipId = null;
+      document.getElementById('projectTitleInput').value = 'Nouveau projet';
+      document.getElementById('projectsDrawer').classList.add('hidden');
+      renderWorkspace();
     });
-  };
 
-  xhr.onload = () => {
-    let data = {};
-    try { data = JSON.parse(xhr.responseText || "{}"); } catch {}
-    if (xhr.status === 202 || xhr.status === 200) {
-      if (data.project_id) {
-        currentProjectId = data.project_id;
-        setProgressUI({
-          title: "Analyse Gemini en cours…",
-          percent: data.progress || 10,
-          step: data.step || "Vidéo reçue, analyse lancée en arrière-plan…",
-          showBgHint: true,
-        });
-        startPollingProject(data.project_id);
+    document.getElementById('saveProjectMetaBtn').addEventListener('click', async () => {
+      const p = await ensureProject();
+      const r = await fetch(`/api/projects/${p.id}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: document.getElementById('projectTitleInput').value.trim(),
+          platform_format: document.getElementById('platformFormatInput').value,
+          character_universes: getSelectedUniverses(),
+          output_language: getOutputLanguage()
+        })
+      });
+      if (r.ok) { currentProject = (await r.json()).project; showToast('Projet sauvegardé ✓'); }
+    });
+
+    async function openProject(id) {
+      const r = await fetch(`/api/projects/${id}`);
+      if (!r.ok) return;
+      const d = await r.json();
+      currentProject = d.project; characters = d.characters || []; clips = d.clips || [];
+      document.getElementById('projectTitleInput').value = currentProject.title;
+      document.getElementById('platformFormatInput').value = currentProject.platform_format;
+      activeClipId = clips.length ? clips[clips.length - 1].id : null;
+      renderWorkspace();
+      const active = clips.find((c) => c.id === activeClipId);
+      if (active && ['queued', 'processing'].includes(active.analysis_status)) startPolling(active.id);
+    }
+
+    // ─── Upload MP4 with XMLHttpRequest % Progress Bar ────────────────────
+    const dropZone = document.getElementById('dropZone');
+    const videoInput = document.getElementById('videoInput');
+    function pickFile(f) {
+      if (!f) return;
+      if (f.size > MAX_UPLOAD_BYTES) return showToast('Vidéo > 150 Mo refusée.', true);
+      selectedFile = f;
+      document.getElementById('videoPreview').src = URL.createObjectURL(f);
+      document.getElementById('videoPreview').classList.remove('hidden');
+      document.getElementById('fileMeta').textContent = `${f.name} (${(f.size/1048576).toFixed(1)} Mo)`;
+    }
+    dropZone.onclick = () => videoInput.click();
+    videoInput.onchange = (e) => pickFile(e.target.files[0]);
+    ['dragenter','dragover'].forEach((ev) => dropZone.addEventListener(ev, (e) => { e.preventDefault(); dropZone.classList.add('drop-active'); }));
+    ['dragleave','drop'].forEach((ev) => dropZone.addEventListener(ev, (e) => { e.preventDefault(); dropZone.classList.remove('drop-active'); }));
+    dropZone.addEventListener('drop', (e) => pickFile(e.dataTransfer.files?.[0]));
+
+    document.getElementById('uploadClipBtn').addEventListener('click', async () => {
+      const pool = getActivePool();
+      if (!pool.length) { toggleDrawer('geminiDrawer'); return showToast('Active au moins 1 clé Gemini !', true); }
+      if (!selectedFile) return showToast('Choisis d’abord un fichier MP4.', true);
+
+      const proj = await ensureProject();
+      const fd = new FormData();
+      fd.append('video', selectedFile);
+      fd.append('custom_universe', document.getElementById('customUniverseInput').value);
+      fd.append('character_swaps', document.getElementById('characterSwaps').value);
+
+      const btn = document.getElementById('uploadClipBtn');
+      const wrap = document.getElementById('progressWrap');
+      const bar = document.getElementById('progressBar');
+      const pct = document.getElementById('progressPct');
+      const lbl = document.getElementById('progressLabel');
+
+      btn.disabled = true; wrap.classList.remove('hidden'); bar.style.width = '0%'; pct.textContent = '0%'; lbl.textContent = 'Upload...';
+
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `/api/projects/${proj.id}/clips`, true);
+      xhr.setRequestHeader('X-Gemini-Api-Keys', JSON.stringify(pool));
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable) {
+          const p = Math.round((ev.loaded / ev.total) * 100);
+                    bar.style.width = `${p}%`; pct.textContent = `${p}%`;
+        }
+      };
+      xhr.onload = () => {
+        btn.disabled = false;
+        let data = {};
+        try { data = JSON.parse(xhr.responseText); } catch {}
+        if (xhr.status >= 400) { lbl.textContent = 'Erreur'; return showToast(data.detail || 'Échec upload', true); }
+        selectedFile = null; videoInput.value = ''; document.getElementById('videoPreview').classList.add('hidden');
+        document.getElementById('fileMeta').textContent = 'Clip envoyé ! Analyse en arrière-plan...';
+        clips.push(data.clip); activeClipId = data.clip.id;
+        renderWorkspace();
+        startPolling(data.clip.id);
+      };
+      xhr.onerror = () => { btn.disabled = false; showToast('Erreur réseau pendant upload', true); };
+      xhr.send(fd);
+    });
+
+    function startPolling(clipId) {
+      clearInterval(pollTimer);
+      const wrap = document.getElementById('progressWrap');
+      const bar = document.getElementById('progressBar');
+      const pct = document.getElementById('progressPct');
+      const lbl = document.getElementById('progressLabel');
+      wrap.classList.remove('hidden');
+
+      pollTimer = setInterval(async () => {
+        if (!currentProject) return clearInterval(pollTimer);
+        const r = await fetch(`/api/projects/${currentProject.id}/clips/${clipId}/status`);
+        if (!r.ok) return;
+        const d = await r.json();
+        const updated = d.clip;
+        characters = d.characters || [];
+        const idx = clips.findIndex((c) => c.id === updated.id);
+        if (idx >= 0) clips[idx] = updated; else clips.push(updated);
+
+        bar.style.width = `${updated.analysis_progress || 15}%`;
+        pct.textContent = `${updated.analysis_progress || 15}%`;
+        lbl.textContent = updated.analysis_step || updated.analysis_status;
+
+        if (!['queued', 'processing'].includes(updated.analysis_status)) {
+          clearInterval(pollTimer);
+          wrap.classList.add('hidden');
+          if (updated.analysis_status === 'error') showToast(updated.analysis_error || 'Erreur Gemini', true);
+          else showToast(updated.analysis_step || 'Analyse terminée ✓');
+          renderWorkspace();
+        }
+      }, 2500);
+    }
+
+    // ─── Compress Imported Reference Image ────────────────────────────────
+    function compressImageFile(file) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => {
+          const max = 1024;
+          let { width, height } = img;
+          if (width > max || height > max) {
+            const ratio = Math.min(max / width, max / height);
+            width = Math.round(width * ratio); height = Math.round(height * ratio);
+          }
+          const c = document.createElement('canvas'); c.width = width; c.height = height;
+          c.getContext('2d').drawImage(img, 0, 0, width, height);
+          resolve(c.toDataURL('image/jpeg', 0.85));
+        };
+        img.onerror = reject;
+        img.src = URL.createObjectURL(file);
+      });
+    }
+
+    // ─── Render Workspace (Tabs + Casting Cards + Verbatim Scenes) ────────
+    function renderWorkspace() {
+      const tabsEl = document.getElementById('clipTabs');
+      if (!clips.length && !characters.length) {
+        tabsEl.innerHTML = '<span class="text-xs text-zinc-500">Aucun clip pour l’instant</span>';
+        document.getElementById('castingSection').classList.add('hidden');
+        document.getElementById('scenesSection').classList.add('hidden');
+        document.getElementById('emptyWorkspace').classList.remove('hidden');
         return;
       }
+
+      document.getElementById('emptyWorkspace').classList.add('hidden');
+      tabsEl.innerHTML = clips.map((c) => `
+        <button data-ct="${c.id}" class="rounded-lg px-3 py-1 text-xs font-bold ${c.id === activeClipId ? 'bg-[#f97316] text-white' : 'bg-studio-elevated text-zinc-300'}">
+          Clip ${c.clip_index} ${c.analysis_status === 'awaiting_cast_validation' ? '⏳' : c.analysis_status === 'done' ? '✓' : ''}
+        </button>`).join('');
+      tabsEl.querySelectorAll('[data-ct]').forEach((b) => b.onclick = () => { activeClipId = Number(b.dataset.ct); renderWorkspace(); });
+
+      const activeClip = clips.find((c) => c.id === activeClipId);
+      const pendingNewIds = new Set((activeClip?.detected_new_character_ids || []).map(Number));
+
+      // Casting Section
+      const castSec = document.getElementById('castingSection');
+      if (characters.length) {
+        castSec.classList.remove('hidden');
+        const finalizeBtn = document.getElementById('finalizeClipBtn');
+        const allPendingValidated = [...pendingNewIds].every((id) => characters.find((ch) => ch.id === id)?.validated);
+        finalizeBtn.classList.toggle('hidden', !(activeClip && activeClip.analysis_status === 'awaiting_cast_validation'));
+        finalizeBtn.disabled = !allPendingValidated;
+
+        const grid = document.getElementById('castingGrid');
+        const validatedChars = characters.filter((c) => c.validated);
+
+        grid.innerHTML = characters.map((c) => {
+          const outfits = Array.isArray(c.outfits) ? c.outfits : [];
+          const activeO = outfits.find((o) => o.outfit_id === c.active_outfit_id) || outfits[0] || { outfit_id: 'outfit_1', label: 'Tenue 1', description: '' };
+          const refImg = activeO.reference_image_url || c.reference_image_url;
+          const isNewUnval = !c.validated;
+
+          return `
+          <div class="rounded-xl border ${c.validated ? 'border-emerald-500/30' : 'border-orange-500/60'} bg-studio-bg p-3.5 space-y-2.5">
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex items-center gap-2">
+                ${refImg ? `<img src="${esc(refImg)}" class="h-12 w-12 rounded-lg object-cover border border-white/10" />` : `<div class="flex h-12 w-12 items-center justify-center rounded-lg bg-studio-elevated text-lg">🎭</div>`}
+                <div>
+                  <input data-cn="${c.id}" type="text" value="${esc(c.name)}" class="w-36 rounded bg-transparent text-xs font-extrabold text-white focus:bg-studio-elevated focus:px-1.5" />
+                  <p class="text-[10px] text-zinc-400">${esc(c.role)} · ${esc(c.category)}</p>
+                </div>
+              </div>
+              <span class="rounded-full px-2 py-0.5 text-[10px] font-bold ${c.validated ? 'bg-emerald-500/15 text-emerald-300' : 'bg-orange-500/20 text-orange-300'}">${c.validated ? 'Déjà validé ✓' : 'À valider'}</span>
+            </div>
+
+            <textarea data-ci="${c.id}" rows="2" class="mono w-full rounded-lg border border-white/10 bg-studio-card p-2 text-[10px] text-zinc-200">${esc(c.identity_prompt)}</textarea>
+
+            <div class="space-y-1">
+              <div class="flex items-center justify-between gap-2">
+                <select data-os="${c.id}" class="rounded bg-studio-elevated px-2 py-1 text-[10px] font-bold text-orange-300">
+                  ${outfits.map((o) => `<option value="${esc(o.outfit_id)}" ${o.outfit_id === c.active_outfit_id ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}
+                </select>
+                <span class="text-[10px] text-zinc-500">Tenue active</span>
+              </div>
+              <textarea data-od="${c.id}" rows="2" class="mono w-full rounded-lg border border-white/10 bg-studio-card p-2 text-[10px] text-zinc-300" placeholder="Description tenue (EN)">${esc(activeO.description)}</textarea>
+            </div>
+
+            ${isNewUnval && validatedChars.length ? `
+              <select data-reassign="${c.id}" class="w-full rounded-lg border border-white/10 bg-studio-elevated px-2 py-1.5 text-[10px] text-zinc-200">
+                <option value="">C'est en fait un personnage déjà validé…</option>
+                ${validatedChars.map((vc) => `<option value="${vc.id}">↳ Fusionner avec ${esc(vc.name)} (${esc(vc.role)})</option>`).join('')}
+              </select>` : ''}
+
+            <div class="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+              <button data-ccopy="${c.id}" type="button" class="rounded-lg bg-studio-elevated py-1.5 text-[10px] font-bold text-zinc-200">Copier</button>
+              <button data-cmeta="${c.id}" type="button" class="rounded-lg bg-[#f97316] py-1.5 text-[10px] font-bold text-white">Portrait Meta</button>
+              <label class="cursor-pointer rounded-lg border border-white/10 bg-studio-elevated py-1.5 text-center text-[10px] font-bold text-zinc-200">Importer<input data-cimp="${c.id}" type="file" accept="image/*" class="hidden" /></label>
+              <button data-cval="${c.id}" type="button" class="rounded-lg bg-emerald-500/20 py-1.5 text-[10px] font-bold text-emerald-300">Valider</button>
+            </div>
+          </div>`;
+        }).join('');
+
+        // Character card bindings
+        grid.querySelectorAll('[data-ccopy]').forEach((b) => b.onclick = () => {
+          const id = Number(b.dataset.ccopy);
+          const ident = grid.querySelector(`[data-ci="${id}"]`).value;
+          const od = grid.querySelector(`[data-od="${id}"]`).value;
+          copyText(`${ident} Wearing ${od}.`, 'Prompt personnage copié !');
+        });
+        grid.querySelectorAll('[data-cval]').forEach((b) => b.onclick = async () => {
+          const id = Number(b.dataset.cval);
+          const ch = characters.find((x) => x.id === id);
+          const activeOid = grid.querySelector(`[data-os="${id}"]`).value;
+          const outfits = (ch.outfits || []).map((o) => o.outfit_id === activeOid ? { ...o, description: grid.querySelector(`[data-od="${id}"]`).value, validated: true } : o);
+          await fetch(`/api/projects/${currentProject.id}/characters/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ outfits, active_outfit_id: activeOid }) });
+          const r = await fetch(`/api/projects/${currentProject.id}/characters/${id}/validate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: grid.querySelector(`[data-cn="${id}"]`).value, identity_prompt: grid.querySelector(`[data-ci="${id}"]`).value, active_outfit_id: activeOid }) });
+          if (r.ok) { const u = (await r.json()).character; characters = characters.map((x) => x.id === id ? u : x); showToast(`${u.name} validé ✓`); renderWorkspace(); }
+        });
+        grid.querySelectorAll('[data-cimp]').forEach((inp) => inp.onchange = async (e) => {
+          const id = Number(inp.dataset.cimp); const file = e.target.files[0]; if (!file) return;
+          const dataUrl = await compressImageFile(file);
+          const ch = characters.find((x) => x.id === id);
+          const oid = grid.querySelector(`[data-os="${id}"]`).value;
+          const outfits = (ch.outfits || []).map((o) => o.outfit_id === oid ? { ...o, reference_image_url: dataUrl } : o);
+          const r = await fetch(`/api/projects/${currentProject.id}/characters/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reference_image_url: ch.reference_image_url || dataUrl, outfits }) });
+          if (r.ok) { await openProject(currentProject.id); showToast('Image ref importée ✓'); }
+        });
+        grid.querySelectorAll('[data-cmeta]').forEach((b) => b.onclick = async () => {
+          const id = Number(b.dataset.cmeta);
+          const ch = characters.find((x) => x.id === id);
+          const oid = grid.querySelector(`[data-os="${id}"]`).value;
+          const prompt = `Portrait reference of ${grid.querySelector(`[data-cn="${id}"]`).value}: ${grid.querySelector(`[data-ci="${id}"]`).value} Wearing ${grid.querySelector(`[data-od="${id}"]`).value}. Neutral studio lighting, crisp 3D render, zero text or logos.`;
+          const refs = ch.reference_image_url ? [ch.reference_image_url] : [];
+          b.disabled = true; b.textContent = '...';
+          try {
+            const headers = { 'Content-Type': 'application/json' };
+            const mk = (localStorage.getItem(META_KEY_STORAGE) || '').trim(); if (mk) headers['X-Meta-Api-Key'] = mk;
+            const r = await fetch('/api/generate-image', { method: 'POST', headers, body: JSON.stringify({ prompt, platform_format: currentProject.platform_format, reference_images: refs }) });
+            const d = await r.json(); if (!r.ok) throw new Error(d.detail || 'Erreur Meta');
+            const outfits = (ch.outfits || []).map((o) => o.outfit_id === oid ? { ...o, reference_image_url: d.image_data_url } : o);
+            await fetch(`/api/projects/${currentProject.id}/characters/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reference_image_url: ch.reference_image_url || d.image_data_url, outfits }) });
+            showToast(d.used_reference_edit ? 'Portrait Tenue généré via réf. visage ✓' : 'Portrait généré ✓');
+            openProject(currentProject.id);
+          } catch (err) { showToast(err.message, true); } finally { b.disabled = false; b.textContent = 'Portrait Meta'; }
+        });
+        grid.querySelectorAll('[data-reassign]').forEach((sel) => sel.onchange = async () => {
+          if (!sel.value || !activeClip) return;
+          const r = await fetch(`/api/projects/${currentProject.id}/clips/${activeClip.id}/reassign-character`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ new_character_id: Number(sel.dataset.reassign), existing_character_id: Number(sel.value) }) });
+          if (r.ok) { const d = await r.json(); characters = d.characters; clips = clips.map((c) => c.id === d.clip.id ? d.clip : c); showToast('Personnage fusionné ✓'); renderWorkspace(); }
+        });
+
+        finalizeBtn.onclick = async () => {
+          if (!activeClip) return;
+          const r = await fetch(`/api/projects/${currentProject.id}/clips/${activeClip.id}/finalize`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+          const d = await r.json();
+          if (!r.ok) return showToast(d.detail || 'Validation incomplète', true);
+          clips = clips.map((c) => c.id === d.clip.id ? d.clip : c);
+          showToast('Scènes verrouillées et générées ✓'); renderWorkspace();
+        };
+      } else {
+        castSec.classList.add('hidden');
+      }
+
+      // Scenes Section
+      const scenesSec = document.getElementById('scenesSection');
+      if (activeClip && activeClip.analysis_status === 'done' && Array.isArray(activeClip.scenes) && activeClip.scenes.length) {
+        scenesSec.classList.remove('hidden');
+        document.getElementById('activeClipTitle').textContent = `Clip ${activeClip.clip_index} — ${activeClip.title}`;
+        document.getElementById('activeClipMeta').textContent = `${activeClip.scenes.length} scènes · ${Number(activeClip.duration_sec || 0).toFixed(1)} s · Clé Gemini ${activeClip.used_key_index || '?'}${activeClip.failover_occurred ? ' (bascule auto)' : ''}`;
+        document.getElementById('scenesGrid').innerHTML = activeClip.scenes.map((s, idx) => `
+          <article class="flex flex-col rounded-2xl border border-white/10 bg-studio-card p-4 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-extrabold text-white">Scène ${s.scene_number}</h3>
+              <span class="rounded-full bg-orange-500/15 px-2.5 py-0.5 text-[11px] font-bold text-orange-300">${Number(s.start_sec).toFixed(1)}s–${Number(s.end_sec).toFixed(1)}s</span>
+            </div>
+            <p class="text-[11px] text-zinc-400"><strong class="text-white">Voix :</strong> ${esc(s.speakers_fr)} · <strong class="text-white">Émotion :</strong> ${esc(s.emotions_fr)}</p>
+            <div class="flex flex-wrap gap-1">${(s.present_characters || []).map((pc) => `<span class="rounded-full bg-studio-elevated px-2 py-0.5 text-[10px] font-semibold text-orange-300">${esc(pc.name)} · ${esc(pc.outfit_label)}</span>`).join('')}</div>
+            <div class="rounded-xl border border-white/10 bg-studio-bg p-2.5 text-[11px] text-zinc-200">${(s.dialogue_fr || []).map(esc).join('<br>')}</div>
+            <div id="sc-prev-${idx}" class="hidden"></div>
+            <div class="rounded-xl border border-white/10 bg-studio-bg p-2.5"><span class="text-[10px] font-bold text-orange-400">IMAGE PROMPT (EN)</span><p class="mono mt-1 max-h-20 overflow-y-auto text-[10px] text-zinc-300">${esc(s.image_prompt)}</p></div>
+            <div class="rounded-xl border border-white/10 bg-studio-bg p-2.5"><span class="text-[10px] font-bold text-white">GROK PROMPT (EN)</span><p class="mono mt-1 max-h-20 overflow-y-auto text-[10px] text-zinc-300">${esc(s.grok_prompt)}</p></div>
+            <div class="mt-auto grid grid-cols-3 gap-1.5">
+              <button data-sci="${idx}" class="rounded-xl bg-studio-elevated py-2 text-[11px] font-bold text-white">Copier Image</button>
+              <button data-scm="${idx}" class="rounded-xl bg-[#f97316] py-2 text-[11px] font-bold text-white">Générer (Meta)</button>
+              <button data-scg="${idx}" class="rounded-xl bg-orange-500/20 py-2 text-[11px] font-bold text-orange-300">Copier Grok</button>
+            </div>
+          </article>`).join('');
+
+        document.querySelectorAll('[data-sci]').forEach((b) => b.onclick = () => copyText(activeClip.scenes[b.dataset.sci].image_prompt, 'Image copiée !'));
+        document.querySelectorAll('[data-scg]').forEach((b) => b.onclick = () => copyText(activeClip.scenes[b.dataset.scg].grok_prompt, 'Grok copié !'));
+        document.querySelectorAll('[data-scm]').forEach((b) => b.onclick = async () => {
+          const idx = Number(b.dataset.scm); const sc = activeClip.scenes[idx];
+          const refs = (sc.present_characters || []).map((pc) => pc.reference_image_url).filter(Boolean);
+          b.disabled = true; b.textContent = '...';
+          try {
+            const headers = { 'Content-Type': 'application/json' };
+            const mk = (localStorage.getItem(META_KEY_STORAGE) || '').trim(); if (mk) headers['X-Meta-Api-Key'] = mk;
+            const r = await fetch('/api/generate-image', { method: 'POST', headers, body: JSON.stringify({ prompt: sc.image_prompt, platform_format: currentProject.platform_format, reference_images: refs }) });
+            const d = await r.json(); if (!r.ok) throw new Error(d.detail || 'Erreur Meta');
+            const box = document.getElementById(`sc-prev-${idx}`);
+            box.innerHTML = `<div class="overflow-hidden rounded-xl border border-orange-500/40 bg-black"><img src="${esc(d.image_data_url)}" class="max-h-72 w-full object-contain" /><div class="flex justify-between bg-studio-panel px-2.5 py-1 text-[10px]"><span class="text-orange-300">${d.size}</span><a href="${esc(d.image_data_url)}" download="scene-${sc.scene_number}.png" class="font-bold text-white">⬇️ HD</a></div></div>`;
+            box.classList.remove('hidden');
+            showToast(d.used_reference_edit ? 'Image générée avec réf. casting ✓' : 'Image générée ✓');
+          } catch (err) { showToast(err.message, true); } finally { b.disabled = false; b.textContent = 'Générer (Meta)'; }
+        });
+      } else {
+        scenesSec.classList.add('hidden');
+      }
     }
-    $("btnAnalyze").disabled = false;
-    $("loadingState").classList.add("hidden");
-    $("emptyState").classList.remove("hidden");
-    $("analyzeError").textContent = data.detail || "Erreur lors de l'envoi.";
-    $("analyzeError").classList.remove("hidden");
-  };
 
-  xhr.onerror = () => {
-    $("btnAnalyze").disabled = false;
-    $("loadingState").classList.add("hidden");
-    $("emptyState").classList.remove("hidden");
-    $("analyzeError").textContent = "Connexion interrompue pendant l'envoi. Vérifie ton Wi-Fi/4G et réessaie.";
-    $("analyzeError").classList.remove("hidden");
-  };
-
-  xhr.send(fd);
-};
-
-function copyText(txt, label) {
-  navigator.clipboard.writeText(txt).then(() => toast(`${label} copié !`));
-}
-
-window.genMetaImage = async (idx) => {
-  const s = currentResult?.scenes?.[idx];
-  if (!s) return;
-  const btn = $(`metaBtn-${idx}`);
-  btn.disabled = true;
-  btn.textContent = "Génération…";
-  try {
-    const res = await fetch("/api/generate-image", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Meta-Api-Key": (localStorage.getItem("fs_meta_key") || "").trim(),
-      },
-      body: JSON.stringify({ prompt: s.image_prompt_en, platform_format: currentFormat }),
+    document.getElementById('copyAllMdBtn').addEventListener('click', () => {
+      const c = clips.find((x) => x.id === activeClipId); if (!c) return;
+      copyText(c.scenes.map((s) => `## Scène ${s.scene_number}\n**Image:**\n${s.image_prompt}\n\n**Grok:**\n${s.grok_prompt}`).join('\n\n'), 'Markdown copié !');
     });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "Erreur Meta.");
-    const imgWrap = $(`metaImg-${idx}`);
-    imgWrap.innerHTML = `<img src="${data.image_data_url}" class="w-full rounded-xl mt-2" /><a download="scene-${s.scene_number}.png" href="${data.image_data_url}" class="inline-block mt-2 text-xs text-orange-400 underline">Télécharger HD</a>`;
-    toast("Image générée !");
-  } catch (err) {
-    toast(err.message);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = "Générer (Meta)";
-  }
-};
+    document.getElementById('downloadJsonBtn').addEventListener('click', () => {
+      const c = clips.find((x) => x.id === activeClipId); if (!c) return;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify({ project: currentProject, characters, clip: c }, null, 2)], { type: 'application/json' }));
+      a.download = `fruitstudio-v5-clip-${c.clip_index}.json`; a.click();
+    });
 
-function renderResult(data) {
-  $("emptyState").classList.add("hidden");
-  $("resultArea").classList.remove("hidden");
-  $("resultMeta").innerHTML = `<span class="font-bold text-white">${data.title || "Projet"}</span><span>${data.platform_format === "youtube_16_9" ? "YouTube 16:9 HD" : "TikTok 9:16 HD"} · ${data.output_language || "Français"}</span>`;
-
-  const chars = (data.locked_bible?.characters || []).map((c) => `
-    <div class="p-2.5 rounded-xl bg-zinc-950 border border-white/10 text-xs space-y-1">
-      <p><span class="font-bold text-orange-400">${c.name} (${c.gender_fr})</span> : ${c.summary_fr}</p>
-      <details class="text-zinc-400">
-        <summary class="cursor-pointer text-[11px] text-zinc-300 hover:text-orange-400">Voir description & voix verrouillées</summary>
-        <p class="mt-1"><b>Visuel :</b> ${c.visual_string_en || ""}</p>
-        <p class="mt-1"><b>Voix :</b> ${c.voice_profile_en || ""}</p>
-      </details>
-    </div>
-  `).join("");
-  $("bibleCard").innerHTML = `<p class="text-xs font-bold uppercase tracking-wider text-zinc-400">Bible verrouillée</p>${chars}<p class="text-xs text-zinc-400 pt-1"><b>Décor :</b> ${data.locked_bible?.location_lock_en || ""}</p>`;
-
-  $("scenesGrid").innerHTML = (data.scenes || []).map((s, idx) => {
-    const dialogues = Array.isArray(s.dialogue_fr) && s.dialogue_fr.length
-      ? `<div class="p-2.5 rounded-xl bg-orange-500/10 border border-orange-500/25 space-y-1">
-           <p class="text-[10px] font-bold uppercase tracking-wider text-orange-400">Paroles / Dialogues</p>
-           ${s.dialogue_fr.map((line) => `<p class="text-xs text-white leading-relaxed">« ${line} »</p>`).join("")}
-         </div>`
-      : "";
-    const speakers = s.speakers_fr
-      ? `<p class="text-[11px] text-zinc-400"><b class="text-zinc-200">Voix :</b> ${s.speakers_fr}</p>`
-      : "";
-    const sfx = s.sfx_fr
-      ? `<p class="text-[11px] text-zinc-400"><b class="text-zinc-200">SFX :</b> ${s.sfx_fr}</p>`
-      : "";
-
-    return `
-      <div class="card rounded-2xl p-4 flex flex-col justify-between gap-3">
-        <div class="space-y-2.5">
-          <div class="flex items-center justify-between gap-2">
-            <h3 class="font-bold text-sm">Scène ${s.scene_number} · ${s.title_fr}</h3>
-            <span class="px-2 py-0.5 rounded-full bg-orange-500/20 text-orange-300 text-xs font-bold">${s.duration_sec} s</span>
-          </div>
-          <p class="text-xs text-zinc-300">${s.context_fr}</p>
-          ${speakers}
-          ${dialogues}
-          ${sfx}
-          <details class="text-[11px] text-zinc-400 bg-zinc-950/70 rounded-xl p-2 border border-white/10">
-            <summary class="cursor-pointer font-semibold text-zinc-200 hover:text-orange-400">Voir les prompts (Image & Grok)</summary>
-            <p class="mt-2 whitespace-pre-wrap break-words"><b class="text-orange-400">Image :</b>\n${s.image_prompt_en || ""}</p>
-            <p class="mt-2 whitespace-pre-wrap break-words"><b class="text-orange-400">Grok :</b>\n${s.animation_prompt_en || ""}</p>
-          </details>
-          <div id="metaImg-${idx}"></div>
-        </div>
-        <div class="grid grid-cols-3 gap-1.5 text-[11px] font-semibold">
-          <button onclick='copyText(${JSON.stringify(s.image_prompt_en)}, "Prompt Image")' class="py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-white/10">Copier Image</button>
-          <button id="metaBtn-${idx}" onclick="genMetaImage(${idx})" class="py-2 rounded-lg bg-orange-500/20 hover:bg-orange-500/30 border border-orange-500/50 text-orange-300">Générer (Meta)</button>
-          <button onclick='copyText(${JSON.stringify(s.animation_prompt_en)}, "Prompt Grok")' class="py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-white/10">Copier Grok</button>
-        </div>
-      </div>
-    `;
-  }).join("");
-
-  $("montageCard").innerHTML = `<p class="text-xs font-bold text-orange-400 mb-1">Montage final (CapCut / TikTok)</p><p class="text-xs text-zinc-200">${data.montage_final?.cta_overlay_fr || ""}</p><p class="text-xs text-zinc-400 mt-1">${data.montage_final?.notes_fr || ""}</p>`;
-}
-
-(async () => {
-  try {
-    const res = await fetch("/api/auth/me");
-    if (res.ok) {
-      const data = await res.json();
-      showApp(data.user);
-    } else {
-      showAuth();
-    }
-  } catch {
-    showAuth();
-  }
-})();
-</script>
+    bootstrap();
+  </script>
 </body>
 </html>

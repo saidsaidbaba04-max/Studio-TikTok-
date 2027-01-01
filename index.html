@@ -1,916 +1,896 @@
-<!doctype html>
-<html lang="fr">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FruitStudio IA v4.2</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <style>
-    body { background: radial-gradient(circle at top, #18100a 0%, #09090b 45%, #000000 100%); color: #fff; font-family: system-ui, -apple-system, sans-serif; }
-    .card { background: #111113; border: 1px solid rgba(255,255,255,0.09); }
-    .btn-orange { background: linear-gradient(135deg, #ff7a18 0%, #f97316 55%, #ea580c 100%); }
-    .btn-orange:hover { filter: brightness(1.08); }
-    .btn-orange:disabled { opacity: 0.55; cursor: not-allowed; }
-    .input-dark { background: #18181b; border: 1px solid rgba(255,255,255,0.12); color: #fff; }
-    .input-dark:focus { outline: none; border-color: #f97316; box-shadow: 0 0 0 2px rgba(249,115,22,0.25); }
-    .hidden { display: none !important; }
-  </style>
-</head>
-<body class="min-h-screen antialiased">
+import "dotenv/config";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import fsp from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-  <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-orange-500 text-black font-semibold text-sm shadow-lg"></div>
+import bcrypt from "bcryptjs";
+import express from "express";
+import jwt from "jsonwebtoken";
+import multer from "multer";
+import pg from "pg";
+import { GoogleGenAI, Type } from "@google/genai";
 
-  <!-- AUTH SCREEN -->
-  <div id="authScreen" class="min-h-screen flex items-center justify-center p-4">
-    <div class="card w-full max-w-md rounded-2xl p-6 shadow-2xl">
-      <div class="flex items-center gap-3 mb-6">
-        <div class="w-10 h-10 rounded-xl btn-orange flex items-center justify-center font-black text-black text-lg">F</div>
-        <div>
-          <h1 class="text-xl font-bold tracking-tight">FruitStudio IA</h1>
-          <p class="text-xs text-zinc-400">Studio vidéo 3D · v4.2</p>
-        </div>
-      </div>
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
-      <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-900 mb-5">
-        <button id="tabLogin" class="py-2 rounded-lg text-sm font-semibold bg-orange-500 text-black">Connexion</button>
-        <button id="tabRegister" class="py-2 rounded-lg text-sm font-semibold text-zinc-400">Inscription</button>
-      </div>
+const PORT = Number(process.env.PORT || 8000);
+const DATABASE_URL = (process.env.DATABASE_URL || "").trim();
+const JWT_SECRET = (process.env.JWT_SECRET || "").trim() || crypto.randomBytes(32).toString("hex");
+const ADMIN_ACCESS_CODE = (process.env.ADMIN_ACCESS_CODE || "").trim();
+const GEMINI_MODEL = (process.env.GEMINI_MODEL || "gemini-2.5-flash").trim();
+const META_IMAGES_ENDPOINT = "https://api.meta.ai/v1/images/generations";
+const META_IMAGE_MODEL = "muse-image-2.0";
+const SESSION_COOKIE = "fs_session";
+const MAX_UPLOAD_MB = 150;
+const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
+const KEEP_ALIVE_MS = 300_000;
 
-      <div id="authAlert" class="hidden mb-4 p-3 rounded-xl text-sm"></div>
+const PLATFORM_FORMATS = {
+  tiktok_9_16: {
+    key: "tiktok_9_16",
+    aspect_ratio: "9:16",
+    meta_size: "1088x1920",
+    framing_en: "vertical 9:16 portrait mobile composition (1080x1920 HD), clean headroom and bottom space",
+  },
+  youtube_16_9: {
+    key: "youtube_16_9",
+    aspect_ratio: "16:9",
+    meta_size: "1920x1088",
+    framing_en: "horizontal widescreen 16:9 cinematic YouTube composition (1920x1080 HD), rich depth and staging",
+  },
+};
 
-      <form id="loginForm" class="space-y-3">
-        <input id="loginEmail" type="email" required placeholder="Email" class="input-dark w-full px-3.5 py-2.5 rounded-xl text-sm" />
-        <input id="loginPassword" type="password" required placeholder="Mot de passe" class="input-dark w-full px-3.5 py-2.5 rounded-xl text-sm" />
-        <button type="submit" class="btn-orange w-full py-2.5 rounded-xl font-bold text-black text-sm">Se connecter</button>
-      </form>
+const CHARACTER_UNIVERSES = {
+  auto: "Automatically choose the best 3D character universe matching the source video.",
+  fruits_realistic: "Hyper-detailed semi-realistic 3D anthropomorphic fruits with organic peel pores, speckles, wrinkles, stems, sculpted expressive faces fused into the peel, and realistic clothing (no brand logos).",
+  fruits_crystal: "Faceted translucent 3D crystal/gemstone fruits with realistic light refraction, carved expressive faces, and tailored logo-free outfits.",
+  cockroaches_3d: "Anthropomorphic 3D cockroaches/insects with glossy brown chitin exoskeleton, expressive antennae, lively eyes/mouths, and crisp comedic uniforms or outfits (no brand logos).",
+  humans_cartoon: "Pixar-style expressive 3D cartoon humans with stylized proportions, lively eyes, curly/detailed hair, knit/cotton fabrics, and warm cinematic lighting.",
+  humans_realistic: "Semi-realistic emotional 3D humans with authentic skin grain, beard/hair fibers, micro-expressions, realistic fabrics, and warm dramatic lighting.",
+};
 
-      <form id="registerForm" class="hidden space-y-3">
-        <input id="regName" type="text" required placeholder="Ton nom / pseudo" class="input-dark w-full px-3.5 py-2.5 rounded-xl text-sm" />
-        <input id="regEmail" type="email" required placeholder="Email" class="input-dark w-full px-3.5 py-2.5 rounded-xl text-sm" />
-        <input id="regPassword" type="password" minlength="6" required placeholder="Mot de passe (6+ caractères)" class="input-dark w-full px-3.5 py-2.5 rounded-xl text-sm" />
-        <button type="submit" class="btn-orange w-full py-2.5 rounded-xl font-bold text-black text-sm">Créer mon compte</button>
-        <p class="text-xs text-zinc-400 text-center">Accès de 30 jours activé après validation de l'administrateur.</p>
-      </form>
-    </div>
-  </div>
+const SYSTEM_PROMPT = `You are FruitStudio IA V4.2, a cinematic 3D video director and prompt engineer.
+Analyze BOTH video visuals and audio track (speech in ANY source language, cuts, timing, tone, SFX) of the attached MP4 and return strictly valid JSON.
+RULES:
+1. Match real source scene durations (NEVER force 10s; 10.0s is strictly the ceiling, split longer beats cleanly).
+2. Follow requested character_universes (mix multiple universes naturally when several are checked) and remove ALL trademarked brand names/logos. Never forbid human-like expressive faces on fruits.
+3. Explicitly include the requested aspect ratio framing (9:16 vertical OR 16:9 widescreen) in every image_prompt_en and animation_prompt_en.
+4. Translate and output all spoken dialogue in the requested output_language (rewrite with 100% original wording if rephrase is ON, max 15-22 words per 10s scene).
+5. Repeat FULL verbatim Character Visual String, Voice Profile (gender, age, target language + timbre), and Location & Lighting Lock inside every scene prompt where present.
+6. Grok strict speaker lock: 1 speaker -> "ONLY [Name] ([voice profile]) speaks. All others stay silent with closed mouths." 2+ speakers -> timestamp sequentially so two mouths never move at once.
+7. End every animation prompt with "No background music, ambient room tone only." plus subtle SFX. Never request burned-in text, subtitles, or watermarks. Put end-screen CTA only in montage_final.
+8. Negative rules: no extra limbs/fingers, no plastic flat cartoon look, no text, no watermarks.`;
 
-  <!-- MAIN APP -->
-  <div id="appScreen" class="hidden min-h-screen flex flex-col">
-    <header class="sticky top-0 z-30 border-b border-white/10 bg-black/85 backdrop-blur px-3 sm:px-6 py-3">
-      <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2.5">
-          <div class="w-8 h-8 rounded-lg btn-orange flex items-center justify-center font-black text-black">F</div>
-          <span class="font-bold text-base tracking-tight">FruitStudio <span class="text-orange-500">IA</span></span>
-          <span id="daysLeftBadge" class="hidden px-2 py-0.5 rounded-full text-[11px] font-bold"></span>
-        </div>
+const ANALYSIS_SCHEMA = {
+  type: Type.OBJECT,
+  required: ["title", "platform_format", "locked_bible", "scenes", "montage_final"],
+  properties: {
+    title: { type: Type.STRING },
+    platform_format: { type: Type.STRING },
+    source_language_detected: { type: Type.STRING },
+    output_language: { type: Type.STRING },
+    locked_bible: {
+      type: Type.OBJECT,
+      required: ["characters", "location_lock_en"],
+      properties: {
+        characters: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            required: ["name", "gender_fr", "summary_fr", "visual_string_en", "voice_profile_en"],
+            properties: {
+              name: { type: Type.STRING },
+              gender_fr: { type: Type.STRING },
+              summary_fr: { type: Type.STRING },
+              visual_string_en: { type: Type.STRING },
+              voice_profile_en: { type: Type.STRING },
+            },
+          },
+        },
+        location_lock_en: { type: Type.STRING },
+      },
+    },
+    scenes: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        required: ["scene_number", "title_fr", "duration_sec", "context_fr", "image_prompt_en", "animation_prompt_en"],
+        properties: {
+          scene_number: { type: Type.INTEGER },
+          title_fr: { type: Type.STRING },
+          duration_sec: { type: Type.NUMBER },
+          context_fr: { type: Type.STRING },
+          image_prompt_en: { type: Type.STRING },
+          animation_prompt_en: { type: Type.STRING },
+        },
+      },
+    },
+    montage_final: {
+      type: Type.OBJECT,
+      required: ["cta_overlay_fr", "notes_fr"],
+      properties: {
+        cta_overlay_fr: { type: Type.STRING },
+        notes_fr: { type: Type.STRING },
+      },
+    },
+  },
+};
 
-        <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs">
-          <button id="btnProjects" class="px-3 py-1.5 rounded-lg bg-zinc-900 border border-white/10 hover:border-orange-500/60 font-medium">Mes Projets</button>
-          <button id="btnGeminiKeys" class="px-3 py-1.5 rounded-lg bg-zinc-900 border border-white/10 hover:border-orange-500/60 font-medium">
-            Clés Gemini <span id="geminiCountBadge" class="ml-1 text-orange-400 font-bold">0/3</span>
-          </button>
-          <button id="btnMetaKey" class="px-3 py-1.5 rounded-lg bg-zinc-900 border border-white/10 hover:border-orange-500/60 font-medium">
-            Clé Meta <span id="metaBadge" class="ml-1 text-zinc-400">off</span>
-          </button>
-          <button id="btnAdmin" class="hidden px-3 py-1.5 rounded-lg bg-orange-500/20 border border-orange-500/50 text-orange-300 font-semibold">Admin</button>
-          <button id="btnLogout" class="px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-white/10 text-zinc-400 hover:text-white">Quitter</button>
-        </div>
-      </div>
-    </header>
+// ─── PostgreSQL Pool & Auto-Init ─────────────────────────────────────────────
 
-    <main class="max-w-7xl w-full mx-auto px-3 sm:px-6 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 flex-1">
-      <!-- LEFT PANEL -->
-      <aside class="lg:col-span-4 space-y-4">
-        <div class="card rounded-2xl p-4 space-y-4">
-          <div class="flex items-center justify-between gap-2">
-            <input id="projectTitleInput" type="text" placeholder="Nom du projet" value="Nouveau projet" class="input-dark flex-1 px-3 py-1.5 rounded-lg text-sm font-semibold" />
-            <button id="btnSaveProject" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold border border-white/10">Sauver</button>
-          </div>
+const pool = DATABASE_URL
+  ? new pg.Pool({
+      connectionString: DATABASE_URL,
+      ssl: DATABASE_URL.includes("localhost") || DATABASE_URL.includes("127.0.0.1") ? false : { rejectUnauthorized: false },
+    })
+  : null;
 
-          <label class="block border-2 border-dashed border-white/15 hover:border-orange-500/70 rounded-xl p-4 text-center cursor-pointer transition bg-zinc-950/60">
-            <input id="videoInput" type="file" accept="video/mp4,video/quicktime,video/webm" class="hidden" />
-            <div id="videoPlaceholder">
-              <p class="text-sm font-semibold text-white">Importer une vidéo MP4</p>
-              <p class="text-xs text-zinc-400 mt-1">Max 150 Mo · TikTok / Reels / Shorts</p>
-            </div>
-            <video id="videoPreview" controls class="hidden w-full max-h-56 rounded-lg mx-auto"></video>
-            <p id="videoName" class="hidden text-xs text-orange-400 mt-2 truncate"></p>
-          </label>
+async function initDb() {
+  if (!pool) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id SERIAL PRIMARY KEY,
+      name TEXT NOT NULL,
+      email TEXT UNIQUE NOT NULL,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'user',
+      status TEXT NOT NULL DEFAULT 'pending',
+      expires_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
 
-          <div>
-            <p class="text-xs font-semibold text-zinc-300 mb-2">Format vidéo HD</p>
-            <div class="grid grid-cols-2 gap-2">
-              <button type="button" data-format="tiktok_9_16" class="format-btn py-2 px-2 rounded-xl text-xs font-bold bg-orange-500 text-black border border-orange-500">TikTok 9:16</button>
-              <button type="button" data-format="youtube_16_9" class="format-btn py-2 px-2 rounded-xl text-xs font-semibold bg-zinc-900 text-zinc-300 border border-white/10">YouTube 16:9</button>
-            </div>
-          </div>
+    CREATE TABLE IF NOT EXISTS projects (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      platform_format TEXT NOT NULL DEFAULT 'tiktok_9_16',
+      character_universes JSONB NOT NULL DEFAULT '["auto"]'::jsonb,
+      output_language TEXT NOT NULL DEFAULT 'Français',
+      rephrase_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      result_json JSONB,
+      analysis_status TEXT NOT NULL DEFAULT 'idle',
+      analysis_progress INTEGER NOT NULL DEFAULT 0,
+      analysis_step TEXT,
+      analysis_error TEXT,
+      used_key_index INTEGER,
+      failover_occurred BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    ALTER TABLE projects ADD COLUMN IF NOT EXISTS analysis_status TEXT NOT NULL DEFAULT 'idle';
+    ALTER TABLE projects ADD COLUMN IF NOT EXISTS analysis_progress INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE projects ADD COLUMN IF NOT EXISTS analysis_step TEXT;
+    ALTER TABLE projects ADD COLUMN IF NOT EXISTS analysis_error TEXT;
+    ALTER TABLE projects ADD COLUMN IF NOT EXISTS used_key_index INTEGER;
+    ALTER TABLE projects ADD COLUMN IF NOT EXISTS failover_occurred BOOLEAN NOT NULL DEFAULT FALSE;
+  `);
 
-          <div class="relative">
-            <p class="text-xs font-semibold text-zinc-300 mb-2">Univers de personnages</p>
-            <button type="button" id="universeToggleBtn" class="input-dark w-full px-3 py-2 rounded-xl text-sm text-left flex items-center justify-between">
-              <span id="universeSummary" class="truncate">Auto (selon la vidéo)</span>
-              <span class="text-orange-400 ml-2">▾</span>
-            </button>
-            <div id="universeMenu" class="hidden mt-2 p-3 rounded-xl bg-zinc-950 border border-white/15 space-y-2 text-sm">
-              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" value="auto" class="univ-cb accent-orange-500" checked /> Auto (selon la vidéo)</label>
-              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" value="fruits_realistic" class="univ-cb accent-orange-500" /> Fruits 3D hyper-réalistes</label>
-              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" value="fruits_crystal" class="univ-cb accent-orange-500" /> Fruits cristal facetté</label>
-              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" value="cockroaches_3d" class="univ-cb accent-orange-500" /> Cafards / Insectes 3D</label>
-              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" value="humans_cartoon" class="univ-cb accent-orange-500" /> Humains 3D Cartoon</label>
-              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" value="humans_realistic" class="univ-cb accent-orange-500" /> Humains 3D Semi-réalistes</label>
-              <input id="customUniverseInput" type="text" placeholder="Autre univers (ex. légumes, animaux…)" class="input-dark w-full px-2.5 py-1.5 rounded-lg text-xs mt-1" />
-            </div>
-          </div>
-
-          <div>
-            <p class="text-xs font-semibold text-zinc-300 mb-2">Langue des dialogues (Grok)</p>
-            <select id="languageSelect" class="input-dark w-full px-3 py-2 rounded-xl text-sm">
-              <option value="Français">Français</option>
-              <option value="Anglais">Anglais</option>
-              <option value="Espagnol">Espagnol</option>
-              <option value="Portugais">Portugais</option>
-              <option value="Arabe">Arabe</option>
-              <option value="Autre">Autre…</option>
-            </select>
-            <input id="customLangInput" type="text" placeholder="Précise la langue…" class="hidden input-dark w-full px-3 py-1.5 rounded-lg text-xs mt-2" />
-          </div>
-
-          <div>
-            <p class="text-xs font-semibold text-zinc-300 mb-1.5">Remplacements (optionnel)</p>
-            <input id="swapsInput" type="text" placeholder="Ex. Pomme → Poire (H), Cerise → Fraise (F)" class="input-dark w-full px-3 py-2 rounded-xl text-xs" />
-          </div>
-
-          <label class="flex items-center justify-between cursor-pointer pt-1">
-            <span class="text-xs font-medium text-zinc-200">Reformuler les paroles (100 % original)</span>
-            <input id="rephraseToggle" type="checkbox" checked class="w-4 h-4 accent-orange-500" />
-          </label>
-
-          <div id="analyzeError" class="hidden p-3 rounded-xl bg-red-500/15 border border-red-500/40 text-red-200 text-xs"></div>
-
-          <button id="btnAnalyze" class="btn-orange w-full py-3 rounded-xl font-bold text-black text-sm shadow-lg">
-            Analyser & Générer
-          </button>
-        </div>
-      </aside>
-
-      <!-- RIGHT WORKSPACE -->
-      <section class="lg:col-span-8 space-y-4">
-        <div id="emptyState" class="card rounded-2xl p-8 text-center">
-          <p class="text-lg font-bold">Prêt à créer</p>
-          <p class="text-sm text-zinc-400 mt-1">Ajoute tes clés Gemini dans <span class="text-orange-400 font-semibold">Clés Gemini</span>, importe une vidéo MP4 puis lance l'analyse.</p>
-        </div>
-
-        <!-- PROGRESS BAR (UPLOAD % + BACKGROUND ANALYSIS %) -->
-        <div id="loadingState" class="hidden card rounded-2xl p-6 sm:p-8 space-y-4">
-          <div class="flex items-center justify-between gap-2">
-            <p id="progressTitle" class="font-bold text-base">Envoi de la vidéo…</p>
-            <span id="progressPercent" class="text-orange-400 font-black text-lg tabular-nums">0 %</span>
-          </div>
-          <div class="w-full h-3.5 rounded-full bg-zinc-900 border border-white/10 overflow-hidden">
-            <div id="progressBar" class="h-full btn-orange transition-all duration-300 ease-out" style="width: 0%"></div>
-          </div>
-          <p id="progressStep" class="text-xs text-zinc-300">Garde la page ouverte jusqu'à la fin de l'envoi (100 %).</p>
-          <p id="backgroundHint" class="hidden text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3">
-            Vidéo bien reçue par le serveur ! Tu peux fermer l'application : l'analyse continue en arrière-plan et sera sauvegardée dans <b>Mes Projets</b>.
-          </p>
-        </div>
-
-        <div id="resultArea" class="hidden space-y-4">
-          <div id="resultMeta" class="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-300"></div>
-          <div id="bibleCard" class="card rounded-2xl p-4 space-y-2"></div>
-          <div id="scenesGrid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
-          <div id="montageCard" class="card rounded-2xl p-4"></div>
-        </div>
-      </section>
-    </main>
-  </div>
-
-  <!-- MODAL: GEMINI 3 KEYS -->
-  <div id="geminiModal" class="hidden fixed inset-0 z-40 bg-black/75 flex items-center justify-center p-4">
-    <div class="card w-full max-w-lg rounded-2xl p-5 space-y-4">
-      <div class="flex items-center justify-between">
-        <h2 class="font-bold text-base">Pool de 3 clés Gemini (BYOK)</h2>
-        <button data-close="geminiModal" class="text-zinc-400 hover:text-white text-lg">✕</button>
-      </div>
-      <p class="text-xs text-zinc-400">Stockées uniquement dans ton navigateur. Bascule automatique si quota (429) atteint. <a href="https://aistudio.google.com/apikey" target="_blank" class="text-orange-400 underline">Créer une clé gratuite</a></p>
-      <div id="geminiSlots" class="space-y-2.5"></div>
-      <div class="flex justify-end gap-2">
-        <button data-close="geminiModal" class="px-4 py-2 rounded-xl bg-zinc-800 text-xs font-semibold">Fermer</button>
-        <button id="saveGeminiBtn" class="btn-orange px-4 py-2 rounded-xl text-black text-xs font-bold">Enregistrer</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL: META KEY -->
-  <div id="metaModal" class="hidden fixed inset-0 z-40 bg-black/75 flex items-center justify-center p-4">
-    <div class="card w-full max-w-md rounded-2xl p-5 space-y-4">
-      <div class="flex items-center justify-between">
-        <h2 class="font-bold text-base">Clé API Meta (optionnelle)</h2>
-        <button data-close="metaModal" class="text-zinc-400 hover:text-white text-lg">✕</button>
-      </div>
-      <p class="text-xs text-zinc-400">Active le bouton <span class="text-orange-400 font-semibold">Générer (Meta)</span> (Muse Image 2 HD).</p>
-      <input id="metaKeyInput" type="password" placeholder="MODEL_API_KEY" class="input-dark w-full px-3 py-2 rounded-xl text-sm" />
-      <div class="flex justify-between gap-2">
-        <button id="clearMetaBtn" class="px-3 py-2 rounded-xl bg-zinc-900 border border-white/10 text-xs text-zinc-300">Effacer</button>
-        <button id="saveMetaBtn" class="btn-orange px-4 py-2 rounded-xl text-black text-xs font-bold">Enregistrer</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL: PROJECTS -->
-  <div id="projectsModal" class="hidden fixed inset-0 z-40 bg-black/75 flex items-center justify-center p-4">
-    <div class="card w-full max-w-lg rounded-2xl p-5 space-y-4 max-h-[85vh] overflow-y-auto">
-      <div class="flex items-center justify-between">
-        <h2 class="font-bold text-base">Mes Projets</h2>
-        <button data-close="projectsModal" class="text-zinc-400 hover:text-white text-lg">✕</button>
-      </div>
-      <button id="btnNewProject" class="btn-orange w-full py-2 rounded-xl text-black text-xs font-bold">+ Nouveau projet</button>
-      <div id="projectsList" class="space-y-2"></div>
-    </div>
-  </div>
-
-  <!-- MODAL: ADMIN (LOCKED BY SECRET CODE) -->
-  <div id="adminModal" class="hidden fixed inset-0 z-40 bg-black/80 flex items-center justify-center p-4">
-    <div class="card w-full max-w-2xl rounded-2xl p-5 space-y-4 max-h-[85vh] overflow-y-auto">
-      <div class="flex items-center justify-between">
-        <h2 class="font-bold text-base">Panel Administrateur</h2>
-        <button data-close="adminModal" class="text-zinc-400 hover:text-white text-lg">✕</button>
-      </div>
-
-      <div id="adminLockBox" class="space-y-3 p-4 rounded-xl bg-zinc-950 border border-orange-500/30">
-        <p class="text-xs text-zinc-300">Entre ton <span class="text-orange-400 font-bold">code secret Admin</span> pour déverrouiller la gestion des inscriptions et des jours J-30.</p>
-        <div id="adminLockErr" class="hidden text-xs text-red-300 bg-red-500/15 border border-red-500/40 rounded-lg p-2"></div>
-        <div class="flex gap-2">
-          <input id="adminCodeInput" type="password" placeholder="Code secret Admin" class="input-dark flex-1 px-3 py-2 rounded-xl text-sm" />
-          <button id="btnUnlockAdmin" class="btn-orange px-4 py-2 rounded-xl text-black text-xs font-bold">Déverrouiller</button>
-        </div>
-      </div>
-
-      <div id="adminUsersList" class="hidden space-y-2"></div>
-    </div>
-  </div>
-
-<script>
-const $ = (id) => document.getElementById(id);
-let currentUser = null;
-let currentProjectId = null;
-let currentFormat = "tiktok_9_16";
-let currentResult = null;
-let selectedFile = null;
-let adminCode = sessionStorage.getItem("fs_admin_code") || "";
-let pollTimer = null;
-
-function toast(msg) {
-  const el = $("toast");
-  el.textContent = msg;
-  el.classList.remove("hidden");
-  setTimeout(() => el.classList.add("hidden"), 2800);
-}
-
-function stopPolling() {
-  if (pollTimer) {
-    clearInterval(pollTimer);
-    pollTimer = null;
+  const adminEmail = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
+  const adminPassword = (process.env.ADMIN_PASSWORD || "").trim();
+  if (adminEmail && adminPassword) {
+    const existing = await pool.query("SELECT id FROM users WHERE email = $1", [adminEmail]);
+    if (existing.rowCount === 0) {
+      const hash = await bcrypt.hash(adminPassword, 10);
+      await pool.query(
+        "INSERT INTO users (name, email, password_hash, role, status, expires_at) VALUES ($1, $2, $3, 'admin', 'approved', NULL)",
+        ["Admin", adminEmail, hash]
+      );
+      console.log("[FruitStudio] Compte admin créé.");
+    }
   }
 }
 
-function setProgressUI({ title, percent, step, showBgHint = false }) {
-  $("emptyState").classList.add("hidden");
-  $("resultArea").classList.add("hidden");
-  $("loadingState").classList.remove("hidden");
-  const pct = Math.max(0, Math.min(100, Math.round(percent)));
-  $("progressTitle").textContent = title || "Traitement en cours…";
-  $("progressPercent").textContent = `${pct} %`;
-  $("progressBar").style.width = `${pct}%`;
-  $("progressStep").textContent = step || "";
-  $("backgroundHint").classList.toggle("hidden", !showBgHint);
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+
+function computeDaysLeft(user) {
+  if (user.role === "admin" || !user.expires_at) return null;
+  const diffMs = new Date(user.expires_at).getTime() - Date.now();
+  return Math.max(0, Math.ceil(diffMs / 86_400_000));
 }
 
-function startPollingProject(projectId) {
-  stopPolling();
-  localStorage.setItem("fs_last_job_project_id", String(projectId));
+function isExpired(user) {
+  if (user.role === "admin") return false;
+  if (!user.expires_at) return false;
+  return new Date(user.expires_at).getTime() <= Date.now();
+}
 
-  const checkOnce = async () => {
+function serializeUser(user) {
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    status: user.status,
+    expires_at: user.expires_at || null,
+    days_left: computeDaysLeft(user),
+    expired: isExpired(user),
+    created_at: user.created_at,
+  };
+}
+
+function safeEqual(a, b) {
+  const ba = Buffer.from(String(a || ""));
+  const bb = Buffer.from(String(b || ""));
+  if (ba.length !== bb.length || ba.length === 0) return false;
+  return crypto.timingSafeEqual(ba, bb);
+}
+
+function scrubSecrets(text, secrets) {
+  let out = String(text || "");
+  for (const s of secrets) {
+    if (s && s.length > 6) out = out.split(s).join("***");
+  }
+  return out;
+}
+
+function parseCookies(req) {
+  const raw = req.headers.cookie || "";
+  const map = {};
+  for (const part of raw.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx > 0) map[part.slice(0, idx).trim()] = decodeURIComponent(part.slice(idx + 1).trim());
+  }
+  return map;
+}
+
+function signToken(user) {
+  return jwt.sign({ sub: user.id, role: user.role, email: user.email }, JWT_SECRET, { expiresIn: "14d" });
+}
+
+function requireDb(_req, res, next) {
+  if (!pool) return res.status(503).json({ detail: "Base PostgreSQL non configurée (DATABASE_URL manquant)." });
+  next();
+}
+
+async function requireAuth(req, res, next) {
+  try {
+    const bearer = (req.headers.authorization || "").startsWith("Bearer ")
+      ? req.headers.authorization.slice(7).trim()
+      : "";
+    const token = parseCookies(req)[SESSION_COOKIE] || bearer;
+    if (!token) return res.status(401).json({ detail: "Connexion requise." });
+    const payload = jwt.verify(token, JWT_SECRET);
+    const { rows } = await pool.query(
+      "SELECT id, name, email, role, status, expires_at, created_at FROM users WHERE id = $1",
+      [payload.sub]
+    );
+    if (!rows.length) return res.status(401).json({ detail: "Session invalide." });
+    const user = rows[0];
+    if (user.status !== "approved") return res.status(403).json({ detail: "Compte non approuvé ou bloqué." });
+    if (isExpired(user)) {
+      return res.status(403).json({ detail: "Ton accès de 30 jours a expiré. Contacte l'administrateur pour renouveler." });
+    }
+    req.user = serializeUser(user);
+    next();
+  } catch {
+    return res.status(401).json({ detail: "Session expirée, reconnecte-toi." });
+  }
+}
+
+function requireAdmin(req, res, next) {
+  if (req.user?.role !== "admin") return res.status(403).json({ detail: "Accès réservé à l'administrateur." });
+  if (!ADMIN_ACCESS_CODE) {
+    return res.status(503).json({ detail: "ADMIN_ACCESS_CODE manquant dans les variables Render." });
+  }
+  const code = String(req.headers["x-admin-code"] || "").trim();
+  if (!safeEqual(code, ADMIN_ACCESS_CODE)) {
+    return res.status(403).json({ detail: "Code secret administrateur invalide." });
+  }
+  next();
+}
+
+function resolveGeminiKeys(req) {
+  const keys = [];
+  const rawPool = req.headers["x-gemini-api-keys"];
+  if (rawPool) {
     try {
-      const res = await fetch(`/api/projects/${projectId}/status`);
-      if (!res.ok) return;
-      const { project } = await res.json();
-      if (!project) return;
-
-      if (project.analysis_status === "processing") {
-        setProgressUI({
-          title: "Analyse Gemini en cours…",
-          percent: project.analysis_progress || 10,
-          step: project.analysis_step || "Analyse en arrière-plan…",
-          showBgHint: true,
-        });
-      } else if (project.analysis_status === "done" && project.result_json) {
-        stopPolling();
-        localStorage.removeItem("fs_last_job_project_id");
-        currentProjectId = project.id;
-        currentResult = project.result_json;
-        $("projectTitleInput").value = project.title || currentResult.title || "Projet";
-        $("btnAnalyze").disabled = false;
-        $("loadingState").classList.add("hidden");
-        renderResult(currentResult);
-        toast(project.failover_occurred ? `Réussi avec Clé ${project.used_key_index} (bascule auto) !` : `Analyse terminée & sauvegardée !`);
-      } else if (project.analysis_status === "error") {
-        stopPolling();
-        localStorage.removeItem("fs_last_job_project_id");
-        $("btnAnalyze").disabled = false;
-        $("loadingState").classList.add("hidden");
-        $("emptyState").classList.remove("hidden");
-        $("analyzeError").textContent = project.analysis_error || "Erreur d'analyse.";
-        $("analyzeError").classList.remove("hidden");
+      const parsed = JSON.parse(String(rawPool));
+      if (Array.isArray(parsed)) {
+        for (const k of parsed) {
+          const clean = String(k || "").trim();
+          if (clean && !keys.includes(clean)) keys.push(clean);
+        }
       }
     } catch {}
-  };
-
-  checkOnce();
-  pollTimer = setInterval(checkOnce, 2500);
+  }
+  const single = String(req.headers["x-gemini-api-key"] || "").trim();
+  if (single && !keys.includes(single)) keys.push(single);
+  const envKey = String(process.env.GEMINI_API_KEY || "").trim();
+  if (!keys.length && envKey) keys.push(envKey);
+  return keys;
 }
 
-function getGeminiPool() {
+function isQuotaError(err) {
+  const msg = String(err?.message || err || "").toLowerCase();
+  const status = Number(err?.status || err?.code || 0);
+  return status === 429 || msg.includes("429") || msg.includes("quota") || msg.includes("resource_exhausted") || msg.includes("rate limit");
+}
+
+function resolveFormat(key) {
+  return PLATFORM_FORMATS[key] || PLATFORM_FORMATS.tiktok_9_16;
+}
+
+function parseUniversesList(rawList) {
   try {
-    const raw = JSON.parse(localStorage.getItem("fs_gemini_pool") || "null");
-    if (Array.isArray(raw) && raw.length === 3) return raw;
-  } catch {}
-  return [
-    { key: "", enabled: true, label: "Clé 1" },
-    { key: "", enabled: true, label: "Clé 2" },
-    { key: "", enabled: true, label: "Clé 3" },
-  ];
-}
-
-function getActiveGeminiKeys() {
-  return getGeminiPool().filter((s) => s.enabled && s.key.trim()).map((s) => s.key.trim());
-}
-
-function refreshKeyBadges() {
-  $("geminiCountBadge").textContent = `${getActiveGeminiKeys().length}/3`;
-  const mk = (localStorage.getItem("fs_meta_key") || "").trim();
-  $("metaBadge").textContent = mk ? "✓" : "off";
-  $("metaBadge").className = mk ? "ml-1 text-emerald-400 font-bold" : "ml-1 text-zinc-400";
-}
-
-function renderGeminiSlots() {
-  const pool = getGeminiPool();
-  $("geminiSlots").innerHTML = pool.map((s, i) => `
-    <div class="p-3 rounded-xl bg-zinc-950 border border-white/10 space-y-2">
-      <div class="flex items-center justify-between">
-        <span class="text-xs font-bold text-orange-400">Clé ${i + 1}</span>
-        <label class="flex items-center gap-1.5 text-xs cursor-pointer">
-          <input type="checkbox" data-slot-enabled="${i}" ${s.enabled ? "checked" : ""} class="accent-orange-500" />
-          Active
-        </label>
-      </div>
-      <input type="password" data-slot-key="${i}" value="${(s.key || "").replace(/"/g, "&quot;")}" placeholder="AIza..." class="input-dark w-full px-3 py-1.5 rounded-lg text-xs" />
-    </div>
-  `).join("");
-}
-
-function getSelectedUniverses() {
-  return [...document.querySelectorAll(".univ-cb:checked")].map((c) => c.value);
-}
-
-function updateUniverseSummary() {
-  const vals = getSelectedUniverses();
-  const labels = {
-    auto: "Auto",
-    fruits_realistic: "Fruits 3D",
-    fruits_crystal: "Cristal",
-    cockroaches_3d: "Cafards 3D",
-    humans_cartoon: "Humains Cartoon",
-    humans_realistic: "Humains Réalistes",
-  };
-  const custom = $("customUniverseInput").value.trim();
-  const parts = vals.map((v) => labels[v] || v);
-  if (custom) parts.push(custom);
-  $("universeSummary").textContent = parts.length ? parts.join(", ") : "Auto (selon la vidéo)";
-}
-
-function getOutputLanguage() {
-  return $("languageSelect").value === "Autre"
-    ? ($("customLangInput").value.trim() || "Français")
-    : $("languageSelect").value;
-}
-
-function updateDaysBadge(user) {
-  const badge = $("daysLeftBadge");
-  if (user.role === "admin" || user.days_left === null || user.days_left === undefined) {
-    badge.classList.add("hidden");
-    return;
-  }
-  badge.classList.remove("hidden");
-  if (user.days_left <= 0) {
-    badge.textContent = "Expiré";
-    badge.className = "px-2 py-0.5 rounded-full text-[11px] font-bold bg-red-500/20 text-red-300 border border-red-500/40";
-  } else if (user.days_left <= 5) {
-    badge.textContent = `J-${user.days_left}`;
-    badge.className = "px-2 py-0.5 rounded-full text-[11px] font-bold bg-orange-500/20 text-orange-300 border border-orange-500/40";
-  } else {
-    badge.textContent = `J-${user.days_left}`;
-    badge.className = "px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40";
+    const parsed = Array.isArray(rawList) ? rawList : JSON.parse(rawList || '["auto"]');
+    return Array.isArray(parsed) && parsed.length ? parsed : ["auto"];
+  } catch {
+    return ["auto"];
   }
 }
 
-function showApp(user) {
-  currentUser = user;
-  $("authScreen").classList.add("hidden");
-  $("appScreen").classList.remove("hidden");
-  $("btnAdmin").classList.toggle("hidden", user.role !== "admin");
-  updateDaysBadge(user);
-  refreshKeyBadges();
-
-  const lastJobId = localStorage.getItem("fs_last_job_project_id");
-  if (lastJobId) startPollingProject(Number(lastJobId));
+function buildUniverseText(rawList, customText) {
+  const list = parseUniversesList(rawList);
+  const parts = [];
+  for (const k of list) {
+    if (k === "custom" && customText) parts.push(`Custom: ${customText}`);
+    else if (CHARACTER_UNIVERSES[k]) parts.push(`${k}: ${CHARACTER_UNIVERSES[k]}`);
+  }
+  if (customText && !parts.some((p) => p.startsWith("Custom:"))) parts.push(`Custom: ${customText}`);
+  return parts.length ? parts.join("\n- ") : CHARACTER_UNIVERSES.auto;
 }
 
-function showAuth() {
-  stopPolling();
-  currentUser = null;
-  $("appScreen").classList.add("hidden");
-  $("authScreen").classList.remove("hidden");
+async function updateJobStatus(projectId, userId, { status, progress, step, error = null }) {
+  if (!pool) return;
+  await pool.query(
+    `UPDATE projects
+     SET analysis_status = $1,
+         analysis_progress = $2,
+         analysis_step = $3,
+         analysis_error = $4,
+         updated_at = NOW()
+     WHERE id = $5 AND user_id = $6`,
+    [status, progress, step, error, projectId, userId]
+  ).catch((err) => console.error("[FruitStudio] updateJobStatus:", err.message));
 }
 
-function setAuthAlert(msg, ok = false) {
-  const el = $("authAlert");
-  el.textContent = msg;
-  el.className = `mb-4 p-3 rounded-xl text-sm ${ok ? "bg-emerald-500/15 border border-emerald-500/40 text-emerald-200" : "bg-red-500/15 border border-red-500/40 text-red-200"}`;
-}
+// ─── Background Analysis Worker ──────────────────────────────────────────────
 
-$("tabLogin").onclick = () => {
-  $("loginForm").classList.remove("hidden");
-  $("registerForm").classList.add("hidden");
-  $("tabLogin").className = "py-2 rounded-lg text-sm font-semibold bg-orange-500 text-black";
-  $("tabRegister").className = "py-2 rounded-lg text-sm font-semibold text-zinc-400";
-  $("authAlert").classList.add("hidden");
-};
-$("tabRegister").onclick = () => {
-  $("registerForm").classList.remove("hidden");
-  $("loginForm").classList.add("hidden");
-  $("tabRegister").className = "py-2 rounded-lg text-sm font-semibold bg-orange-500 text-black";
-  $("tabLogin").className = "py-2 rounded-lg text-sm font-semibold text-zinc-400";
-  $("authAlert").classList.add("hidden");
-};
-
-$("loginForm").onsubmit = async (e) => {
-  e.preventDefault();
-  const res = await fetch("/api/auth/login", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email: $("loginEmail").value, password: $("loginPassword").value }),
-  });
-  const data = await res.json();
-  if (!res.ok) return setAuthAlert(data.detail || "Erreur de connexion");
-  showApp(data.user);
-};
-
-$("registerForm").onsubmit = async (e) => {
-  e.preventDefault();
-  const res = await fetch("/api/auth/register", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name: $("regName").value, email: $("regEmail").value, password: $("regPassword").value }),
-  });
-  const data = await res.json();
-  if (!res.ok) return setAuthAlert(data.detail || "Erreur d'inscription");
-  setAuthAlert(data.message, true);
-  $("registerForm").reset();
-};
-
-$("btnLogout").onclick = async () => {
-  await fetch("/api/auth/logout", { method: "POST" });
-  sessionStorage.removeItem("fs_admin_code");
-  adminCode = "";
-  showAuth();
-};
-
-document.querySelectorAll("[data-close]").forEach((btn) => {
-  btn.onclick = () => $(btn.dataset.close).classList.add("hidden");
-});
-
-$("btnGeminiKeys").onclick = () => { renderGeminiSlots(); $("geminiModal").classList.remove("hidden"); };
-$("saveGeminiBtn").onclick = () => {
-  const next = [0, 1, 2].map((i) => ({
-    label: `Clé ${i + 1}`,
-    enabled: document.querySelector(`[data-slot-enabled="${i}"]`).checked,
-    key: document.querySelector(`[data-slot-key="${i}"]`).value.trim(),
-  }));
-  localStorage.setItem("fs_gemini_pool", JSON.stringify(next));
-  refreshKeyBadges();
-  $("geminiModal").classList.add("hidden");
-  toast("Clés Gemini enregistrées !");
-};
-
-$("btnMetaKey").onclick = () => {
-  $("metaKeyInput").value = localStorage.getItem("fs_meta_key") || "";
-  $("metaModal").classList.remove("hidden");
-};
-$("saveMetaBtn").onclick = () => {
-  localStorage.setItem("fs_meta_key", $("metaKeyInput").value.trim());
-  refreshKeyBadges();
-  $("metaModal").classList.add("hidden");
-  toast("Clé Meta enregistrée !");
-};
-$("clearMetaBtn").onclick = () => {
-  localStorage.removeItem("fs_meta_key");
-  $("metaKeyInput").value = "";
-  refreshKeyBadges();
-  toast("Clé Meta effacée.");
-};
-
-document.querySelectorAll(".format-btn").forEach((btn) => {
-  btn.onclick = () => {
-    currentFormat = btn.dataset.format;
-    document.querySelectorAll(".format-btn").forEach((b) => {
-      b.className = b === btn
-        ? "format-btn py-2 px-2 rounded-xl text-xs font-bold bg-orange-500 text-black border border-orange-500"
-        : "format-btn py-2 px-2 rounded-xl text-xs font-semibold bg-zinc-900 text-zinc-300 border border-white/10";
-    });
-  };
-});
-
-$("universeToggleBtn").onclick = () => $("universeMenu").classList.toggle("hidden");
-document.querySelectorAll(".univ-cb").forEach((cb) => {
-  cb.onchange = () => {
-    if (cb.value === "auto" && cb.checked) {
-      document.querySelectorAll(".univ-cb").forEach((o) => { if (o !== cb) o.checked = false; });
-    } else if (cb.value !== "auto" && cb.checked) {
-      const autoCb = document.querySelector('.univ-cb[value="auto"]');
-      if (autoCb) autoCb.checked = false;
-    }
-    updateUniverseSummary();
-  };
-});
-$("customUniverseInput").oninput = updateUniverseSummary;
-$("languageSelect").onchange = () => {
-  $("customLangInput").classList.toggle("hidden", $("languageSelect").value !== "Autre");
-};
-
-$("videoInput").onchange = (e) => {
-  const file = e.target.files?.[0];
-  if (!file) return;
-  selectedFile = file;
-  $("videoPlaceholder").classList.add("hidden");
-  const vid = $("videoPreview");
-  vid.src = URL.createObjectURL(file);
-  vid.classList.remove("hidden");
-  $("videoName").textContent = `${file.name} (${(file.size / 1024 / 1024).toFixed(1)} Mo)`;
-  $("videoName").classList.remove("hidden");
-};
-
-// PROJECTS
-async function loadProjects() {
-  const res = await fetch("/api/projects");
-  const data = await res.json();
-  const list = data.projects || [];
-  $("projectsList").innerHTML = list.length ? list.map((p) => {
-    let statusBadge = "";
-    if (p.analysis_status === "processing") {
-      statusBadge = `<span class="px-2 py-0.5 rounded-full bg-orange-500/20 text-orange-300 text-[10px] font-bold">En cours · ${p.analysis_progress || 0}%</span>`;
-    } else if (p.analysis_status === "done") {
-      statusBadge = `<span class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">Terminé</span>`;
-    } else if (p.analysis_status === "error") {
-      statusBadge = `<span class="px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 text-[10px] font-bold">Erreur</span>`;
-    }
-    return `
-      <div class="p-3 rounded-xl bg-zinc-950 border border-white/10 flex items-center justify-between gap-2">
-        <div class="min-w-0 cursor-pointer flex-1" onclick='openProject(${JSON.stringify(p).replace(/'/g, "&#39;")})'>
-          <div class="flex items-center gap-2">
-            <p class="text-sm font-semibold truncate">${p.title}</p>
-            ${statusBadge}
-          </div>
-          <p class="text-xs text-zinc-400 mt-0.5">${p.platform_format === "youtube_16_9" ? "YouTube 16:9" : "TikTok 9:16"} · ${p.output_language}</p>
-        </div>
-        <button onclick="deleteProject(${p.id})" class="px-2.5 py-1 rounded-lg bg-red-500/15 text-red-300 text-xs">Suppr</button>
-      </div>
-    `;
-  }).join("") : '<p class="text-xs text-zinc-400 text-center py-4">Aucun projet sauvegardé.</p>';
-}
-
-window.openProject = (p) => {
-  currentProjectId = p.id;
-  $("projectTitleInput").value = p.title;
-  currentFormat = p.platform_format || "tiktok_9_16";
-  $("projectsModal").classList.add("hidden");
-  $("analyzeError").classList.add("hidden");
-
-  if (p.analysis_status === "processing") {
-    startPollingProject(p.id);
-    toast("Suivi de l'analyse repris !");
-    return;
-  }
-  stopPolling();
-  $("loadingState").classList.add("hidden");
-  if (p.analysis_status === "error" && p.analysis_error) {
-    $("analyzeError").textContent = p.analysis_error;
-    $("analyzeError").classList.remove("hidden");
-  }
-  if (p.result_json) {
-    currentResult = p.result_json;
-    renderResult(currentResult);
-    toast("Projet chargé !");
-  } else {
-    currentResult = null;
-    $("resultArea").classList.add("hidden");
-    $("emptyState").classList.remove("hidden");
-  }
-};
-
-window.deleteProject = async (id) => {
-  await fetch(`/api/projects/${id}`, { method: "DELETE" });
-  if (currentProjectId === id) {
-    currentProjectId = null;
-    stopPolling();
-  }
-  if (localStorage.getItem("fs_last_job_project_id") === String(id)) {
-    localStorage.removeItem("fs_last_job_project_id");
-  }
-  loadProjects();
-};
-
-$("btnProjects").onclick = () => { loadProjects(); $("projectsModal").classList.remove("hidden"); };
-$("btnNewProject").onclick = () => {
-  stopPolling();
-  currentProjectId = null;
-  currentResult = null;
-  $("projectTitleInput").value = "Nouveau projet";
-  $("loadingState").classList.add("hidden");
-  $("resultArea").classList.add("hidden");
-  $("emptyState").classList.remove("hidden");
-  $("projectsModal").classList.add("hidden");
-};
-
-async function saveCurrentProject(resultOverride = null) {
-  const payload = {
-    title: $("projectTitleInput").value.trim() || "Nouveau projet",
-    platform_format: currentFormat,
-    character_universes: getSelectedUniverses(),
-    output_language: getOutputLanguage(),
-    rephrase_enabled: $("rephraseToggle").checked,
-    result_json: resultOverride ?? currentResult,
-  };
-  const url = currentProjectId ? `/api/projects/${currentProjectId}` : "/api/projects";
-  const method = currentProjectId ? "PUT" : "POST";
-  const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-  if (res.ok) {
-    const data = await res.json();
-    currentProjectId = data.project.id;
-    toast("Projet sauvegardé !");
-  }
-}
-$("btnSaveProject").onclick = () => saveCurrentProject();
-
-// ADMIN (Protected by Secret Code)
-async function loadAdminUsers() {
-  $("adminLockErr").classList.add("hidden");
-  const res = await fetch("/api/admin/users", {
-    headers: { "X-Admin-Code": adminCode },
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    adminCode = "";
-    sessionStorage.removeItem("fs_admin_code");
-    $("adminUsersList").classList.add("hidden");
-    $("adminLockBox").classList.remove("hidden");
-    $("adminLockErr").textContent = data.detail || "Code secret invalide.";
-    $("adminLockErr").classList.remove("hidden");
-    return false;
-  }
-  $("adminLockBox").classList.add("hidden");
-  $("adminUsersList").classList.remove("hidden");
-  $("adminUsersList").innerHTML = (data.users || []).map((u) => {
-    const dayTag = u.role === "admin"
-      ? '<span class="text-orange-300 font-bold">ADMIN (illimité)</span>'
-      : (u.days_left === null ? "En attente" : (u.days_left <= 0 ? '<span class="text-red-400 font-bold">Expiré (J-0)</span>' : `<span class="text-emerald-400 font-bold">J-${u.days_left}</span>`));
-    return `
-      <div class="p-3 rounded-xl bg-zinc-950 border border-white/10 space-y-2 text-xs">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <p class="font-bold text-white">${u.name} <span class="text-zinc-400">(${u.email})</span></p>
-            <p class="mt-0.5 text-zinc-400">Statut : <span class="text-white font-semibold">${u.status}</span> · ${dayTag}</p>
-          </div>
-        </div>
-        ${u.role !== "admin" ? `
-        <div class="flex flex-wrap gap-1.5 pt-1">
-          <button onclick="setUserStatus(${u.id},'approved')" class="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 font-semibold">Approuver (J-30)</button>
-          <button onclick="extendUserDays(${u.id},7)" class="px-2.5 py-1 rounded-lg bg-orange-500/20 text-orange-300 font-semibold">+7 j</button>
-          <button onclick="extendUserDays(${u.id},30)" class="px-2.5 py-1 rounded-lg bg-orange-500/20 text-orange-300 font-semibold">+30 j</button>
-          <button onclick="extendUserDays(${u.id},90)" class="px-2.5 py-1 rounded-lg bg-orange-500/20 text-orange-300 font-semibold">+90 j</button>
-          <button onclick="setUserStatus(${u.id},'blocked')" class="px-2.5 py-1 rounded-lg bg-zinc-800 text-zinc-300 font-semibold">Bloquer</button>
-          <button onclick="deleteAdminUser(${u.id})" class="px-2.5 py-1 rounded-lg bg-red-500/20 text-red-300 font-semibold">Suppr</button>
-        </div>` : ""}
-      </div>
-    `;
-  }).join("");
-  return true;
-}
-
-window.setUserStatus = async (id, status) => {
-  const res = await fetch(`/api/admin/users/${id}/status`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Admin-Code": adminCode },
-    body: JSON.stringify({ status }),
-  });
-  if (res.ok) { loadAdminUsers(); toast("Statut mis à jour."); }
-};
-
-window.extendUserDays = async (id, days) => {
-  const res = await fetch(`/api/admin/users/${id}/extend`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Admin-Code": adminCode },
-    body: JSON.stringify({ days }),
-  });
-  if (res.ok) { loadAdminUsers(); toast(`+${days} jours ajoutés !`); }
-};
-
-window.deleteAdminUser = async (id) => {
-  const res = await fetch(`/api/admin/users/${id}`, {
-    method: "DELETE",
-    headers: { "X-Admin-Code": adminCode },
-  });
-  if (res.ok) { loadAdminUsers(); toast("Compte supprimé."); }
-};
-
-$("btnUnlockAdmin").onclick = async () => {
-  adminCode = $("adminCodeInput").value.trim();
-  if (!adminCode) return;
-  const ok = await loadAdminUsers();
-  if (ok) {
-    sessionStorage.setItem("fs_admin_code", adminCode);
-    $("adminCodeInput").value = "";
-  }
-};
-
-$("btnAdmin").onclick = () => {
-  $("adminModal").classList.remove("hidden");
-  if (adminCode) {
-    loadAdminUsers();
-  } else {
-    $("adminUsersList").classList.add("hidden");
-    $("adminLockBox").classList.remove("hidden");
-    $("adminLockErr").classList.add("hidden");
-  }
-};
-
-// ANALYZE WITH REAL UPLOAD % + BACKGROUND POLLING
-$("btnAnalyze").onclick = () => {
-  $("analyzeError").classList.add("hidden");
-  if (!selectedFile) {
-    $("analyzeError").textContent = "Importe d'abord une vidéo MP4.";
-    return $("analyzeError").classList.remove("hidden");
-  }
-  stopPolling();
-
-  const activeKeys = getActiveGeminiKeys();
-  const fd = new FormData();
-  fd.append("video", selectedFile);
-  fd.append("platform_format", currentFormat);
-  fd.append("character_universes", JSON.stringify(getSelectedUniverses()));
-  fd.append("custom_universe", $("customUniverseInput").value.trim());
-  fd.append("swaps", $("swapsInput").value.trim());
-  fd.append("output_language", getOutputLanguage());
-  fd.append("rephrase_enabled", String($("rephraseToggle").checked));
-  fd.append("project_title", $("projectTitleInput").value.trim() || "Analyse en cours…");
-  if (currentProjectId) fd.append("project_id", String(currentProjectId));
-
-  $("btnAnalyze").disabled = true;
-  setProgressUI({
-    title: "Envoi de la vidéo…",
-    percent: 0,
-    step: "Préparation de l'envoi (garde la page ouverte jusqu'à 100 %).",
-    showBgHint: false,
-  });
-
-  const xhr = new XMLHttpRequest();
-  xhr.open("POST", "/api/analyze", true);
-  if (activeKeys.length) {
-    xhr.setRequestHeader("X-Gemini-Api-Keys", JSON.stringify(activeKeys));
-  }
-
-  xhr.upload.onprogress = (evt) => {
-    if (!evt.lengthComputable) return;
-    const pct = Math.round((evt.loaded / evt.total) * 100);
-    const loadedMb = (evt.loaded / 1024 / 1024).toFixed(1);
-    const totalMb = (evt.total / 1024 / 1024).toFixed(1);
-    setProgressUI({
-      title: pct < 100 ? "Envoi de la vidéo…" : "Envoi terminé · réception serveur…",
-      percent: pct,
-      step: `${loadedMb} Mo / ${totalMb} Mo envoyés`,
-      showBgHint: false,
-    });
+async function runBackgroundAnalysis({
+  projectId,
+  userId,
+  tmpPath,
+  mimeType,
+  keys,
+  fmt,
+  outputLanguage,
+  rephraseEnabled,
+  swaps,
+  customUniverse,
+  universeRawList,
+  initialTitle,
+}) {
+  const cleanupLocal = () => {
+    if (tmpPath && fs.existsSync(tmpPath)) fsp.unlink(tmpPath).catch(() => {});
   };
 
-  xhr.onload = () => {
-    let data = {};
-    try { data = JSON.parse(xhr.responseText || "{}"); } catch {}
-    if (xhr.status === 202 || xhr.status === 200) {
-      if (data.project_id) {
-        currentProjectId = data.project_id;
-        setProgressUI({
-          title: "Analyse Gemini en cours…",
-          percent: data.progress || 10,
-          step: data.step || "Vidéo reçue, analyse lancée en arrière-plan…",
-          showBgHint: true,
+  const universeText = buildUniverseText(universeRawList, customUniverse);
+  const userPrompt = [
+    "Analyze the attached MP4 video (visual + audio) scene by scene and output the complete V4.2 JSON.",
+    `FORMAT: ${fmt.key} -> ${fmt.framing_en}`,
+    `CHARACTER UNIVERSES:\n- ${universeText}`,
+    swaps ? `USER SWAPS: ${swaps}` : "USER SWAPS: None (adapt automatically).",
+    `OUTPUT DIALOGUE LANGUAGE: ${outputLanguage}`,
+    rephraseEnabled
+      ? `REPHRASE: ON — rewrite every line in ${outputLanguage} with 100% original wording (15-22 words max per 10s).`
+      : `REPHRASE: OFF — translate faithfully into ${outputLanguage}.`,
+  ].join("\n\n");
+
+  let lastErr = null;
+  try {
+    for (let i = 0; i < keys.length; i++) {
+      const apiKey = keys[i];
+      const ai = new GoogleGenAI({ apiKey });
+      let uploadedFile = null;
+      try {
+        await updateJobStatus(projectId, userId, {
+          status: "processing",
+          progress: 20,
+          step: i > 0 ? `Bascule sur la Clé ${i + 1}… envoi vers Gemini` : "Envoi de la vidéo vers Gemini…",
         });
-        startPollingProject(data.project_id);
+
+        uploadedFile = await ai.files.upload({
+          file: tmpPath,
+          config: { mimeType: mimeType || "video/mp4" },
+        });
+
+        let pollProgress = 30;
+        await updateJobStatus(projectId, userId, {
+          status: "processing",
+          progress: pollProgress,
+          step: "Traitement audio & vidéo par Gemini…",
+        });
+
+        const started = Date.now();
+        while (uploadedFile.state === "PROCESSING") {
+          if (Date.now() - started > 300_000) throw new Error("Traitement vidéo trop long (timeout).");
+          await new Promise((r) => setTimeout(r, 2500));
+          uploadedFile = await ai.files.get({ name: uploadedFile.name });
+          if (pollProgress < 58) {
+            pollProgress += 4;
+            await updateJobStatus(projectId, userId, {
+              status: "processing",
+              progress: pollProgress,
+              step: "Traitement audio & vidéo par Gemini…",
+            });
+          }
+        }
+        if (uploadedFile.state === "FAILED") throw new Error("Échec du traitement vidéo par Gemini.");
+
+        await updateJobStatus(projectId, userId, {
+          status: "processing",
+          progress: 70,
+          step: "Génération des scènes et des prompts 3D…",
+        });
+
+        // FIX videoDuration : on envoie uniquement fileData (fileUri + mimeType) sans videoMetadata
+        const response = await ai.models.generateContent({
+          model: GEMINI_MODEL,
+          contents: [
+            {
+              role: "user",
+              parts: [
+                {
+                  fileData: {
+                    fileUri: uploadedFile.uri,
+                    mimeType: uploadedFile.mimeType || mimeType || "video/mp4",
+                  },
+                },
+                { text: userPrompt },
+              ],
+            },
+          ],
+          config: {
+            systemInstruction: SYSTEM_PROMPT,
+            responseMimeType: "application/json",
+            responseSchema: ANALYSIS_SCHEMA,
+          },
+        });
+
+        const result = JSON.parse(response.text);
+        result.platform_format = fmt.key;
+        result.output_language = outputLanguage;
+        result.used_key_index = i + 1;
+        result.failover_occurred = i > 0;
+
+        const shouldReplaceTitle =
+          !initialTitle ||
+          initialTitle === "Nouveau projet" ||
+          initialTitle === "Analyse en cours…";
+        const finalTitle = shouldReplaceTitle && result.title ? result.title : (initialTitle || "Projet FruitStudio");
+
+        await pool.query(
+          `UPDATE projects
+           SET title = $1,
+               result_json = $2::jsonb,
+               analysis_status = 'done',
+               analysis_progress = 100,
+               analysis_step = 'Terminé & sauvegardé !',
+               analysis_error = NULL,
+               used_key_index = $3,
+               failover_occurred = $4,
+               updated_at = NOW()
+           WHERE id = $5 AND user_id = $6`,
+          [finalTitle, JSON.stringify(result), i + 1, i > 0, projectId, userId]
+        );
         return;
+      } catch (err) {
+        lastErr = err;
+        if (isQuotaError(err) && i < keys.length - 1) {
+          await updateJobStatus(projectId, userId, {
+            status: "processing",
+            progress: 18,
+            step: `Quota atteint sur Clé ${i + 1}, bascule vers Clé ${i + 2}…`,
+          });
+          continue;
+        }
+        break;
+      } finally {
+        if (uploadedFile?.name) ai.files.delete({ name: uploadedFile.name }).catch(() => {});
       }
     }
-    $("btnAnalyze").disabled = false;
-    $("loadingState").classList.add("hidden");
-    $("emptyState").classList.remove("hidden");
-    $("analyzeError").textContent = data.detail || "Erreur lors de l'envoi.";
-    $("analyzeError").classList.remove("hidden");
-  };
 
-  xhr.onerror = () => {
-    $("btnAnalyze").disabled = false;
-    $("loadingState").classList.add("hidden");
-    $("emptyState").classList.remove("hidden");
-    $("analyzeError").textContent = "Connexion interrompue pendant l'envoi. Vérifie ton Wi-Fi/4G et réessaie.";
-    $("analyzeError").classList.remove("hidden");
-  };
-
-  xhr.send(fd);
-};
-
-function copyText(txt, label) {
-  navigator.clipboard.writeText(txt).then(() => toast(`${label} copié !`));
-}
-
-window.genMetaImage = async (idx) => {
-  const s = currentResult?.scenes?.[idx];
-  if (!s) return;
-  const btn = $(`metaBtn-${idx}`);
-  btn.disabled = true;
-  btn.textContent = "Génération…";
-  try {
-    const res = await fetch("/api/generate-image", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Meta-Api-Key": (localStorage.getItem("fs_meta_key") || "").trim(),
-      },
-      body: JSON.stringify({ prompt: s.image_prompt_en, platform_format: currentFormat }),
+    const cleanMsg = `Erreur Gemini : ${scrubSecrets(lastErr?.message || String(lastErr), keys)}`;
+    await updateJobStatus(projectId, userId, {
+      status: "error",
+      progress: 0,
+      step: "Échec de l'analyse",
+      error: cleanMsg,
     });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "Erreur Meta.");
-    const imgWrap = $(`metaImg-${idx}`);
-    imgWrap.innerHTML = `<img src="${data.image_data_url}" class="w-full rounded-xl mt-2" /><a download="scene-${s.scene_number}.png" href="${data.image_data_url}" class="inline-block mt-2 text-xs text-orange-400 underline">Télécharger HD</a>`;
-    toast("Image générée !");
-  } catch (err) {
-    toast(err.message);
+  } catch (fatal) {
+    await updateJobStatus(projectId, userId, {
+      status: "error",
+      progress: 0,
+      step: "Échec de l'analyse",
+      error: scrubSecrets(fatal?.message || String(fatal), keys),
+    });
   } finally {
-    btn.disabled = false;
-    btn.textContent = "Générer (Meta)";
+    cleanupLocal();
   }
-};
-
-function renderResult(data) {
-  $("emptyState").classList.add("hidden");
-  $("resultArea").classList.remove("hidden");
-  $("resultMeta").innerHTML = `<span class="font-bold text-white">${data.title || "Projet"}</span><span>${data.platform_format === "youtube_16_9" ? "YouTube 16:9 HD" : "TikTok 9:16 HD"} · ${data.output_language || "Français"}</span>`;
-  const chars = (data.locked_bible?.characters || []).map((c) => `
-    <div class="text-xs"><span class="font-bold text-orange-400">${c.name} (${c.gender_fr})</span> : ${c.summary_fr}</div>
-  `).join("");
-  $("bibleCard").innerHTML = `<p class="text-xs font-bold uppercase tracking-wider text-zinc-400">Bible verrouillée</p>${chars}<p class="text-xs text-zinc-400 pt-1"><b>Décor :</b> ${data.locked_bible?.location_lock_en || ""}</p>`;
-
-  $("scenesGrid").innerHTML = (data.scenes || []).map((s, idx) => `
-    <div class="card rounded-2xl p-4 flex flex-col justify-between gap-3">
-      <div class="space-y-2">
-        <div class="flex items-center justify-between gap-2">
-          <h3 class="font-bold text-sm">Scène ${s.scene_number} · ${s.title_fr}</h3>
-          <span class="px-2 py-0.5 rounded-full bg-orange-500/20 text-orange-300 text-xs font-bold">${s.duration_sec} s</span>
-        </div>
-        <p class="text-xs text-zinc-300">${s.context_fr}</p>
-        <div id="metaImg-${idx}"></div>
-      </div>
-      <div class="grid grid-cols-3 gap-1.5 text-[11px] font-semibold">
-        <button onclick='copyText(${JSON.stringify(s.image_prompt_en)}, "Prompt Image")' class="py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-white/10">Copier Image</button>
-        <button id="metaBtn-${idx}" onclick="genMetaImage(${idx})" class="py-2 rounded-lg bg-orange-500/20 hover:bg-orange-500/30 border border-orange-500/50 text-orange-300">Générer (Meta)</button>
-        <button onclick='copyText(${JSON.stringify(s.animation_prompt_en)}, "Prompt Grok")' class="py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-white/10">Copier Grok</button>
-      </div>
-    </div>
-  `).join("");
-
-  $("montageCard").innerHTML = `<p class="text-xs font-bold text-orange-400 mb-1">Montage final (CapCut / TikTok)</p><p class="text-xs text-zinc-200">${data.montage_final?.cta_overlay_fr || ""}</p><p class="text-xs text-zinc-400 mt-1">${data.montage_final?.notes_fr || ""}</p>`;
 }
 
-(async () => {
-  try {
-    const res = await fetch("/api/auth/me");
-    if (res.ok) {
-      const data = await res.json();
-      showApp(data.user);
-    } else {
-      showAuth();
-    }
-  } catch {
-    showAuth();
+// ─── Express App ─────────────────────────────────────────────────────────────
+
+const app = express();
+app.use(express.json({ limit: "15mb" }));
+
+const upload = multer({
+  dest: os.tmpdir(),
+  limits: { fileSize: MAX_UPLOAD_BYTES },
+});
+
+app.get("/", (_req, res) => {
+  res.sendFile(path.join(__dirname, "index.html"));
+});
+
+app.get("/logo.png", (_req, res) => {
+  const logoPath = path.join(__dirname, "logo.png");
+  if (!fs.existsSync(logoPath)) return res.status(404).end();
+  return res.sendFile(logoPath);
+});
+
+app.get("/health", (_req, res) => {
+  res.json({
+    status: "ok",
+    version: "4.2.1-node",
+    max_upload_mb: MAX_UPLOAD_MB,
+    background_jobs: true,
+    db_configured: Boolean(pool),
+    admin_code_configured: Boolean(ADMIN_ACCESS_CODE),
+    auto_ping_enabled: Boolean(process.env.RENDER_EXTERNAL_URL),
+    byok_supported: true,
+    meta_image_supported: true,
+    model: GEMINI_MODEL,
+  });
+});
+
+// ─── Auth Routes ─────────────────────────────────────────────────────────────
+
+app.post("/api/auth/register", requireDb, async (req, res) => {
+  const name = String(req.body?.name || "").trim();
+  const email = String(req.body?.email || "").trim().toLowerCase();
+  const password = String(req.body?.password || "");
+  if (!name || !email || password.length < 6) {
+    return res.status(400).json({ detail: "Nom, email valide et mot de passe (6+ caractères) requis." });
   }
-})();
-</script>
-</body>
-</html>
+  try {
+    const hash = await bcrypt.hash(password, 10);
+    await pool.query(
+      "INSERT INTO users (name, email, password_hash, role, status) VALUES ($1, $2, $3, 'user', 'pending')",
+      [name, email, hash]
+    );
+    return res.status(201).json({
+      message: "Compte créé ! En attente de validation par l'administrateur.",
+    });
+  } catch (err) {
+    if (err.code === "23505") return res.status(409).json({ detail: "Cet email est déjà utilisé." });
+    return res.status(500).json({ detail: "Erreur création du compte." });
+  }
+});
+
+app.post("/api/auth/login", requireDb, async (req, res) => {
+  const email = String(req.body?.email || "").trim().toLowerCase();
+  const password = String(req.body?.password || "");
+  const { rows } = await pool.query("SELECT * FROM users WHERE email = $1", [email]);
+  if (!rows.length || !(await bcrypt.compare(password, rows[0].password_hash))) {
+    return res.status(401).json({ detail: "Email ou mot de passe incorrect." });
+  }
+  const user = rows[0];
+  if (user.status === "pending") {
+    return res.status(403).json({ detail: "Ton compte est en attente de validation par l'administrateur." });
+  }
+  if (user.status === "blocked") {
+    return res.status(403).json({ detail: "Ton compte a été bloqué par l'administrateur." });
+  }
+  if (isExpired(user)) {
+    return res.status(403).json({ detail: "Ton accès de 30 jours a expiré. Contacte l'administrateur pour renouveler." });
+  }
+  const token = signToken(user);
+  res.cookie(SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    maxAge: 14 * 86400 * 1000,
+  });
+  return res.json({ user: serializeUser(user) });
+});
+
+app.post("/api/auth/logout", (_req, res) => {
+  res.clearCookie(SESSION_COOKIE);
+  return res.json({ ok: true });
+});
+
+app.get("/api/auth/me", requireDb, requireAuth, (req, res) => {
+  return res.json({ user: req.user });
+});
+
+// ─── Admin Panel Routes (protected by ADMIN_ACCESS_CODE) ─────────────────────
+
+app.get("/api/admin/users", requireDb, requireAuth, requireAdmin, async (_req, res) => {
+  const { rows } = await pool.query(
+    "SELECT id, name, email, role, status, expires_at, created_at FROM users ORDER BY created_at DESC"
+  );
+  return res.json({ users: rows.map(serializeUser) });
+});
+
+app.post("/api/admin/users/:id/status", requireDb, requireAuth, requireAdmin, async (req, res) => {
+  const status = String(req.body?.status || "").trim();
+  if (!["pending", "approved", "blocked"].includes(status)) {
+    return res.status(400).json({ detail: "Statut invalide." });
+  }
+  const id = Number(req.params.id);
+  let rows;
+  if (status === "approved") {
+    ({ rows } = await pool.query(
+      `UPDATE users
+       SET status = 'approved',
+           expires_at = CASE WHEN expires_at IS NULL OR expires_at <= NOW() THEN NOW() + interval '30 days' ELSE expires_at END
+       WHERE id = $1
+       RETURNING id, name, email, role, status, expires_at, created_at`,
+      [id]
+    ));
+  } else {
+    ({ rows } = await pool.query(
+      "UPDATE users SET status = $1 WHERE id = $2 RETURNING id, name, email, role, status, expires_at, created_at",
+      [status, id]
+    ));
+  }
+  if (!rows.length) return res.status(404).json({ detail: "Utilisateur introuvable." });
+  return res.json({ user: serializeUser(rows[0]) });
+});
+
+app.post("/api/admin/users/:id/extend", requireDb, requireAuth, requireAdmin, async (req, res) => {
+  const id = Number(req.params.id);
+  const days = Math.max(1, Math.min(3650, Number(req.body?.days || 30)));
+  const { rows } = await pool.query(
+    `UPDATE users
+     SET status = 'approved',
+         expires_at = GREATEST(COALESCE(expires_at, NOW()), NOW()) + ($1 || ' days')::interval
+     WHERE id = $2
+     RETURNING id, name, email, role, status, expires_at, created_at`,
+    [String(days), id]
+  );
+  if (!rows.length) return res.status(404).json({ detail: "Utilisateur introuvable." });
+  return res.json({ user: serializeUser(rows[0]) });
+});
+
+app.delete("/api/admin/users/:id", requireDb, requireAuth, requireAdmin, async (req, res) => {
+  const id = Number(req.params.id);
+  if (id === req.user.id) return res.status(400).json({ detail: "Impossible de supprimer ton propre compte admin." });
+  await pool.query("DELETE FROM users WHERE id = $1", [id]);
+  return res.json({ ok: true });
+});
+
+// ─── Multi-Projects CRUD + Live Status ───────────────────────────────────────
+
+app.get("/api/projects", requireDb, requireAuth, async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT id, title, platform_format, character_universes, output_language, rephrase_enabled,
+            result_json, analysis_status, analysis_progress, analysis_step, analysis_error,
+            used_key_index, failover_occurred, created_at, updated_at
+     FROM projects
+     WHERE user_id = $1
+     ORDER BY updated_at DESC`,
+    [req.user.id]
+  );
+  return res.json({ projects: rows });
+});
+
+app.get("/api/projects/:id/status", requireDb, requireAuth, async (req, res) => {
+  const id = Number(req.params.id);
+  const { rows } = await pool.query(
+    `SELECT id, title, platform_format, output_language,
+            analysis_status, analysis_progress, analysis_step, analysis_error,
+            used_key_index, failover_occurred,
+            CASE WHEN analysis_status = 'done' THEN result_json ELSE NULL END AS result_json
+     FROM projects
+     WHERE id = $1 AND user_id = $2`,
+    [id, req.user.id]
+  );
+  if (!rows.length) return res.status(404).json({ detail: "Projet introuvable." });
+  return res.json({ project: rows[0] });
+});
+
+app.post("/api/projects", requireDb, requireAuth, async (req, res) => {
+  const {
+    title = "Nouveau projet",
+    platform_format = "tiktok_9_16",
+    character_universes = ["auto"],
+    output_language = "Français",
+    rephrase_enabled = true,
+    result_json = null,
+  } = req.body || {};
+  const { rows } = await pool.query(
+    `INSERT INTO projects (user_id, title, platform_format, character_universes, output_language, rephrase_enabled, result_json)
+     VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7::jsonb)
+     RETURNING *`,
+    [
+      req.user.id,
+      String(title).trim() || "Nouveau projet",
+      platform_format,
+      JSON.stringify(character_universes),
+      output_language,
+      Boolean(rephrase_enabled),
+      result_json ? JSON.stringify(result_json) : null,
+    ]
+  );
+  return res.status(201).json({ project: rows[0] });
+});
+
+app.put("/api/projects/:id", requireDb, requireAuth, async (req, res) => {
+  const id = Number(req.params.id);
+  const { title, platform_format, character_universes, output_language, rephrase_enabled, result_json } = req.body || {};
+  const { rows } = await pool.query(
+    `UPDATE projects SET
+       title = COALESCE($1, title),
+       platform_format = COALESCE($2, platform_format),
+       character_universes = COALESCE($3::jsonb, character_universes),
+       output_language = COALESCE($4, output_language),
+       rephrase_enabled = COALESCE($5, rephrase_enabled),
+       result_json = COALESCE($6::jsonb, result_json),
+       updated_at = NOW()
+     WHERE id = $7 AND user_id = $8
+     RETURNING *`,
+    [
+      title !== undefined ? String(title).trim() : null,
+      platform_format ?? null,
+      character_universes !== undefined ? JSON.stringify(character_universes) : null,
+      output_language ?? null,
+      rephrase_enabled !== undefined ? Boolean(rephrase_enabled) : null,
+      result_json !== undefined ? JSON.stringify(result_json) : null,
+      id,
+      req.user.id,
+    ]
+  );
+  if (!rows.length) return res.status(404).json({ detail: "Projet introuvable." });
+  return res.json({ project: rows[0] });
+});
+
+app.delete("/api/projects/:id", requireDb, requireAuth, async (req, res) => {
+  await pool.query("DELETE FROM projects WHERE id = $1 AND user_id = $2", [Number(req.params.id), req.user.id]);
+  return res.json({ ok: true });
+});
+
+// ─── Video Analysis (150 MB + Background Job + Auto-Failover 429) ───────────
+
+function handleVideoUpload(req, res, next) {
+  upload.single("video")(req, res, (err) => {
+    if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE") {
+      return res.status(413).json({
+        detail: `Vidéo trop lourde : limite maximale de ${MAX_UPLOAD_MB} Mo.`,
+      });
+    }
+    if (err) return res.status(400).json({ detail: `Erreur upload : ${err.message}` });
+    next();
+  });
+}
+
+app.post("/api/analyze", requireDb, requireAuth, handleVideoUpload, async (req, res) => {
+  const tmpPath = req.file?.path;
+  const keys = resolveGeminiKeys(req);
+  const cleanupLocal = () => {
+    if (tmpPath && fs.existsSync(tmpPath)) fsp.unlink(tmpPath).catch(() => {});
+  };
+
+  if (!req.file) return res.status(400).json({ detail: "Importe d'abord une vidéo MP4." });
+  if (!keys.length) {
+    cleanupLocal();
+    return res.status(400).json({
+      detail: "Ajoute au moins une clé API Gemini active dans les réglages (https://aistudio.google.com/apikey).",
+    });
+  }
+
+  const fmt = resolveFormat(req.body?.platform_format);
+  const outputLanguage = String(req.body?.output_language || "Français").trim() || "Français";
+  const rephraseEnabled = String(req.body?.rephrase_enabled ?? "true") !== "false";
+  const swaps = String(req.body?.swaps || "").trim();
+  const customUniverse = String(req.body?.custom_universe || "").trim();
+  const universeList = parseUniversesList(req.body?.character_universes);
+  const requestedTitle = String(req.body?.project_title || "").trim() || "Analyse en cours…";
+  const requestedProjectId = Number(req.body?.project_id || 0) || null;
+
+  try {
+    let projectRow = null;
+    if (requestedProjectId) {
+      const { rows } = await pool.query(
+        `UPDATE projects
+         SET title = $1,
+             platform_format = $2,
+             character_universes = $3::jsonb,
+             output_language = $4,
+             rephrase_enabled = $5,
+             analysis_status = 'processing',
+             analysis_progress = 10,
+             analysis_step = 'Vidéo reçue, lancement en arrière-plan…',
+             analysis_error = NULL,
+             updated_at = NOW()
+         WHERE id = $6 AND user_id = $7
+         RETURNING id, title`,
+        [requestedTitle, fmt.key, JSON.stringify(universeList), outputLanguage, rephraseEnabled, requestedProjectId, req.user.id]
+      );
+      if (rows.length) projectRow = rows[0];
+    }
+
+    if (!projectRow) {
+      const { rows } = await pool.query(
+        `INSERT INTO projects (
+           user_id, title, platform_format, character_universes, output_language, rephrase_enabled,
+           analysis_status, analysis_progress, analysis_step, analysis_error
+         )
+         VALUES ($1, $2, $3, $4::jsonb, $5, $6, 'processing', 10, 'Vidéo reçue, lancement en arrière-plan…', NULL)
+         RETURNING id, title`,
+        [req.user.id, requestedTitle, fmt.key, JSON.stringify(universeList), outputLanguage, rephraseEnabled]
+      );
+      projectRow = rows[0];
+    }
+
+    setImmediate(() => {
+      runBackgroundAnalysis({
+        projectId: projectRow.id,
+        userId: req.user.id,
+        tmpPath,
+        mimeType: req.file.mimetype || "video/mp4",
+        keys,
+        fmt,
+        outputLanguage,
+        rephraseEnabled,
+        swaps,
+        customUniverse,
+        universeRawList: universeList,
+        initialTitle: projectRow.title,
+      });
+    });
+
+    return res.status(202).json({
+      project_id: projectRow.id,
+      status: "processing",
+      progress: 10,
+      step: "Vidéo reçue, lancement en arrière-plan…",
+    });
+  } catch (err) {
+    cleanupLocal();
+    return res.status(500).json({ detail: `Impossible de démarrer l'analyse : ${err.message}` });
+  }
+});
+
+// ─── Optional Meta Muse Image 2.0 (BYOK) ─────────────────────────────────────
+
+app.post("/api/generate-image", requireDb, requireAuth, async (req, res) => {
+  const metaKey = String(req.headers["x-meta-api-key"] || process.env.META_API_KEY || "").trim();
+  if (!metaKey) return res.status(400).json({ detail: "Ajoute ta clé API Meta dans les réglages pour générer les images automatiquement." });
+  const prompt = String(req.body?.prompt || "").trim();
+  if (!prompt) return res.status(400).json({ detail: "Prompt image manquant." });
+  const fmt = resolveFormat(req.body?.platform_format);
+
+  try {
+    const resp = await fetch(META_IMAGES_ENDPOINT, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${metaKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ model: META_IMAGE_MODEL, prompt, size: fmt.meta_size, n: 1, response_format: "b64_json" }),
+    });
+    if (!resp.ok) return res.status(502).json({ detail: `Erreur API Meta (${resp.status}) : ${scrubSecrets((await resp.text()).slice(0, 300), [metaKey])}` });
+    const data = await resp.json();
+    const first = (data?.data || [])[0];
+    const image_data_url = first?.b64_json ? `data:image/png;base64,${first.b64_json}` : first?.url;
+    if (!image_data_url) return res.status(502).json({ detail: "Aucune image retournée par Meta." });
+    return res.json({ model: META_IMAGE_MODEL, size: fmt.meta_size, image_data_url });
+  } catch (err) {
+    return res.status(502).json({ detail: `Erreur Meta : ${scrubSecrets(err?.message || String(err), [metaKey])}` });
+  }
+});
+
+// ─── Start + 5-Min Auto-Ping ─────────────────────────────────────────────────
+
+initDb().catch((err) => console.error("[FruitStudio] Erreur init DB :", err.message));
+
+app.listen(PORT, "0.0.0.0", () => {
+  console.log(`[FruitStudio IA v4.2.1-node] Port ${PORT} (upload max ${MAX_UPLOAD_MB} Mo · arrière-plan actif)`);
+  const renderUrl = (process.env.RENDER_EXTERNAL_URL || "").trim().replace(/\/$/, "");
+  if (renderUrl) {
+    setInterval(() => { fetch(`${renderUrl}/health`).catch(() => {}); }, KEEP_ALIVE_MS);
+  }
+});

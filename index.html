@@ -3,13 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FruitStudio IA v4.1</title>
+  <title>FruitStudio IA v4.2</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body { background: radial-gradient(circle at top, #18100a 0%, #09090b 45%, #000000 100%); color: #fff; font-family: system-ui, -apple-system, sans-serif; }
     .card { background: #111113; border: 1px solid rgba(255,255,255,0.09); }
     .btn-orange { background: linear-gradient(135deg, #ff7a18 0%, #f97316 55%, #ea580c 100%); }
     .btn-orange:hover { filter: brightness(1.08); }
+    .btn-orange:disabled { opacity: 0.55; cursor: not-allowed; }
     .input-dark { background: #18181b; border: 1px solid rgba(255,255,255,0.12); color: #fff; }
     .input-dark:focus { outline: none; border-color: #f97316; box-shadow: 0 0 0 2px rgba(249,115,22,0.25); }
     .hidden { display: none !important; }
@@ -26,7 +27,7 @@
         <div class="w-10 h-10 rounded-xl btn-orange flex items-center justify-center font-black text-black text-lg">F</div>
         <div>
           <h1 class="text-xl font-bold tracking-tight">FruitStudio IA</h1>
-          <p class="text-xs text-zinc-400">Studio vidéo 3D · v4.1</p>
+          <p class="text-xs text-zinc-400">Studio vidéo 3D · v4.2</p>
         </div>
       </div>
 
@@ -159,10 +160,19 @@
           <p class="text-sm text-zinc-400 mt-1">Ajoute tes clés Gemini dans <span class="text-orange-400 font-semibold">Clés Gemini</span>, importe une vidéo MP4 puis lance l'analyse.</p>
         </div>
 
-        <div id="loadingState" class="hidden card rounded-2xl p-8 text-center">
-          <div class="w-10 h-10 border-4 border-orange-500 border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
-          <p class="font-semibold">Analyse vidéo & audio en cours…</p>
-          <p class="text-xs text-zinc-400 mt-1">Bascule automatique sur la clé suivante en cas de quota (429).</p>
+        <!-- PROGRESS BAR (UPLOAD % + BACKGROUND ANALYSIS %) -->
+        <div id="loadingState" class="hidden card rounded-2xl p-6 sm:p-8 space-y-4">
+          <div class="flex items-center justify-between gap-2">
+            <p id="progressTitle" class="font-bold text-base">Envoi de la vidéo…</p>
+            <span id="progressPercent" class="text-orange-400 font-black text-lg tabular-nums">0 %</span>
+          </div>
+          <div class="w-full h-3.5 rounded-full bg-zinc-900 border border-white/10 overflow-hidden">
+            <div id="progressBar" class="h-full btn-orange transition-all duration-300 ease-out" style="width: 0%"></div>
+          </div>
+          <p id="progressStep" class="text-xs text-zinc-300">Garde la page ouverte jusqu'à la fin de l'envoi (100 %).</p>
+          <p id="backgroundHint" class="hidden text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3">
+            Vidéo bien reçue par le serveur ! Tu peux fermer l'application : l'analyse continue en arrière-plan et sera sauvegardée dans <b>Mes Projets</b>.
+          </p>
         </div>
 
         <div id="resultArea" class="hidden space-y-4">
@@ -227,7 +237,6 @@
         <button data-close="adminModal" class="text-zinc-400 hover:text-white text-lg">✕</button>
       </div>
 
-      <!-- SECRET CODE LOCK -->
       <div id="adminLockBox" class="space-y-3 p-4 rounded-xl bg-zinc-950 border border-orange-500/30">
         <p class="text-xs text-zinc-300">Entre ton <span class="text-orange-400 font-bold">code secret Admin</span> pour déverrouiller la gestion des inscriptions et des jours J-30.</p>
         <div id="adminLockErr" class="hidden text-xs text-red-300 bg-red-500/15 border border-red-500/40 rounded-lg p-2"></div>
@@ -249,12 +258,76 @@ let currentFormat = "tiktok_9_16";
 let currentResult = null;
 let selectedFile = null;
 let adminCode = sessionStorage.getItem("fs_admin_code") || "";
+let pollTimer = null;
 
 function toast(msg) {
   const el = $("toast");
   el.textContent = msg;
   el.classList.remove("hidden");
-  setTimeout(() => el.classList.add("hidden"), 2500);
+  setTimeout(() => el.classList.add("hidden"), 2800);
+}
+
+function stopPolling() {
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+}
+
+function setProgressUI({ title, percent, step, showBgHint = false }) {
+  $("emptyState").classList.add("hidden");
+  $("resultArea").classList.add("hidden");
+  $("loadingState").classList.remove("hidden");
+  const pct = Math.max(0, Math.min(100, Math.round(percent)));
+  $("progressTitle").textContent = title || "Traitement en cours…";
+  $("progressPercent").textContent = `${pct} %`;
+  $("progressBar").style.width = `${pct}%`;
+  $("progressStep").textContent = step || "";
+  $("backgroundHint").classList.toggle("hidden", !showBgHint);
+}
+
+function startPollingProject(projectId) {
+  stopPolling();
+  localStorage.setItem("fs_last_job_project_id", String(projectId));
+
+  const checkOnce = async () => {
+    try {
+      const res = await fetch(`/api/projects/${projectId}/status`);
+      if (!res.ok) return;
+      const { project } = await res.json();
+      if (!project) return;
+
+      if (project.analysis_status === "processing") {
+        setProgressUI({
+          title: "Analyse Gemini en cours…",
+          percent: project.analysis_progress || 10,
+          step: project.analysis_step || "Analyse en arrière-plan…",
+          showBgHint: true,
+        });
+      } else if (project.analysis_status === "done" && project.result_json) {
+        stopPolling();
+        localStorage.removeItem("fs_last_job_project_id");
+        currentProjectId = project.id;
+        currentResult = project.result_json;
+        $("projectTitleInput").value = project.title || currentResult.title || "Projet";
+        $("btnAnalyze").disabled = false;
+        $("loadingState").classList.add("hidden");
+        renderResult(currentResult);
+        toast(project.failover_occurred ? `Réussi avec Clé ${project.used_key_index} (bascule auto) !` : `Analyse terminée & sauvegardée !`);
+      } else if (project.analysis_status === "error") {
+        stopPolling();
+        localStorage.removeItem("fs_last_job_project_id");
+        $("btnAnalyze").disabled = false;
+        $("loadingState").classList.add("hidden");
+        $("emptyState").classList.remove("hidden");
+        $("analyzeError").textContent = project.analysis_error || "Erreur d'analyse.";
+        $("analyzeError").classList.remove("hidden");
+      }
+    } catch {}
+  };
+
+  checkOnce();
+  pollTimer = setInterval(checkOnce, 2500);
 }
 
 function getGeminiPool() {
@@ -348,9 +421,13 @@ function showApp(user) {
   $("btnAdmin").classList.toggle("hidden", user.role !== "admin");
   updateDaysBadge(user);
   refreshKeyBadges();
+
+  const lastJobId = localStorage.getItem("fs_last_job_project_id");
+  if (lastJobId) startPollingProject(Number(lastJobId));
 }
 
 function showAuth() {
+  stopPolling();
   currentUser = null;
   $("appScreen").classList.add("hidden");
   $("authScreen").classList.remove("hidden");
@@ -488,40 +565,78 @@ async function loadProjects() {
   const res = await fetch("/api/projects");
   const data = await res.json();
   const list = data.projects || [];
-  $("projectsList").innerHTML = list.length ? list.map((p) => `
-    <div class="p-3 rounded-xl bg-zinc-950 border border-white/10 flex items-center justify-between gap-2">
-      <div class="min-w-0 cursor-pointer flex-1" onclick='openProject(${JSON.stringify(p).replace(/'/g, "&#39;")})'>
-        <p class="text-sm font-semibold truncate">${p.title}</p>
-        <p class="text-xs text-zinc-400">${p.platform_format === "youtube_16_9" ? "YouTube 16:9" : "TikTok 9:16"} · ${p.output_language}</p>
+  $("projectsList").innerHTML = list.length ? list.map((p) => {
+    let statusBadge = "";
+    if (p.analysis_status === "processing") {
+      statusBadge = `<span class="px-2 py-0.5 rounded-full bg-orange-500/20 text-orange-300 text-[10px] font-bold">En cours · ${p.analysis_progress || 0}%</span>`;
+    } else if (p.analysis_status === "done") {
+      statusBadge = `<span class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">Terminé</span>`;
+    } else if (p.analysis_status === "error") {
+      statusBadge = `<span class="px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 text-[10px] font-bold">Erreur</span>`;
+    }
+    return `
+      <div class="p-3 rounded-xl bg-zinc-950 border border-white/10 flex items-center justify-between gap-2">
+        <div class="min-w-0 cursor-pointer flex-1" onclick='openProject(${JSON.stringify(p).replace(/'/g, "&#39;")})'>
+          <div class="flex items-center gap-2">
+            <p class="text-sm font-semibold truncate">${p.title}</p>
+            ${statusBadge}
+          </div>
+          <p class="text-xs text-zinc-400 mt-0.5">${p.platform_format === "youtube_16_9" ? "YouTube 16:9" : "TikTok 9:16"} · ${p.output_language}</p>
+        </div>
+        <button onclick="deleteProject(${p.id})" class="px-2.5 py-1 rounded-lg bg-red-500/15 text-red-300 text-xs">Suppr</button>
       </div>
-      <button onclick="deleteProject(${p.id})" class="px-2.5 py-1 rounded-lg bg-red-500/15 text-red-300 text-xs">Suppr</button>
-    </div>
-  `).join("") : '<p class="text-xs text-zinc-400 text-center py-4">Aucun projet sauvegardé.</p>';
+    `;
+  }).join("") : '<p class="text-xs text-zinc-400 text-center py-4">Aucun projet sauvegardé.</p>';
 }
 
 window.openProject = (p) => {
   currentProjectId = p.id;
   $("projectTitleInput").value = p.title;
   currentFormat = p.platform_format || "tiktok_9_16";
+  $("projectsModal").classList.add("hidden");
+  $("analyzeError").classList.add("hidden");
+
+  if (p.analysis_status === "processing") {
+    startPollingProject(p.id);
+    toast("Suivi de l'analyse repris !");
+    return;
+  }
+  stopPolling();
+  $("loadingState").classList.add("hidden");
+  if (p.analysis_status === "error" && p.analysis_error) {
+    $("analyzeError").textContent = p.analysis_error;
+    $("analyzeError").classList.remove("hidden");
+  }
   if (p.result_json) {
     currentResult = p.result_json;
     renderResult(currentResult);
+    toast("Projet chargé !");
+  } else {
+    currentResult = null;
+    $("resultArea").classList.add("hidden");
+    $("emptyState").classList.remove("hidden");
   }
-  $("projectsModal").classList.add("hidden");
-  toast("Projet chargé !");
 };
 
 window.deleteProject = async (id) => {
   await fetch(`/api/projects/${id}`, { method: "DELETE" });
-  if (currentProjectId === id) currentProjectId = null;
+  if (currentProjectId === id) {
+    currentProjectId = null;
+    stopPolling();
+  }
+  if (localStorage.getItem("fs_last_job_project_id") === String(id)) {
+    localStorage.removeItem("fs_last_job_project_id");
+  }
   loadProjects();
 };
 
 $("btnProjects").onclick = () => { loadProjects(); $("projectsModal").classList.remove("hidden"); };
 $("btnNewProject").onclick = () => {
+  stopPolling();
   currentProjectId = null;
   currentResult = null;
   $("projectTitleInput").value = "Nouveau projet";
+  $("loadingState").classList.add("hidden");
   $("resultArea").classList.add("hidden");
   $("emptyState").classList.remove("hidden");
   $("projectsModal").classList.add("hidden");
@@ -639,13 +754,15 @@ $("btnAdmin").onclick = () => {
   }
 };
 
-// ANALYZE
-$("btnAnalyze").onclick = async () => {
+// ANALYZE WITH REAL UPLOAD % + BACKGROUND POLLING
+$("btnAnalyze").onclick = () => {
   $("analyzeError").classList.add("hidden");
   if (!selectedFile) {
     $("analyzeError").textContent = "Importe d'abord une vidéo MP4.";
     return $("analyzeError").classList.remove("hidden");
   }
+  stopPolling();
+
   const activeKeys = getActiveGeminiKeys();
   const fd = new FormData();
   fd.append("video", selectedFile);
@@ -655,33 +772,68 @@ $("btnAnalyze").onclick = async () => {
   fd.append("swaps", $("swapsInput").value.trim());
   fd.append("output_language", getOutputLanguage());
   fd.append("rephrase_enabled", String($("rephraseToggle").checked));
+  fd.append("project_title", $("projectTitleInput").value.trim() || "Analyse en cours…");
+  if (currentProjectId) fd.append("project_id", String(currentProjectId));
 
-  $("emptyState").classList.add("hidden");
-  $("resultArea").classList.add("hidden");
-  $("loadingState").classList.remove("hidden");
+  $("btnAnalyze").disabled = true;
+  setProgressUI({
+    title: "Envoi de la vidéo…",
+    percent: 0,
+    step: "Préparation de l'envoi (garde la page ouverte jusqu'à 100 %).",
+    showBgHint: false,
+  });
 
-  try {
-    const res = await fetch("/api/analyze", {
-      method: "POST",
-      headers: activeKeys.length ? { "X-Gemini-Api-Keys": JSON.stringify(activeKeys) } : {},
-      body: fd,
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "Erreur d'analyse.");
-    currentResult = data;
-    if (data.title && $("projectTitleInput").value === "Nouveau projet") {
-      $("projectTitleInput").value = data.title;
-    }
-    renderResult(data);
-    await saveCurrentProject(data);
-    toast(data.failover_occurred ? `Réussi avec Clé ${data.used_key_index} (bascule auto) !` : `Analyse réussie (Clé ${data.used_key_index}) !`);
-  } catch (err) {
-    $("analyzeError").textContent = err.message;
-    $("analyzeError").classList.remove("hidden");
-    $("emptyState").classList.remove("hidden");
-  } finally {
-    $("loadingState").classList.add("hidden");
+  const xhr = new XMLHttpRequest();
+  xhr.open("POST", "/api/analyze", true);
+  if (activeKeys.length) {
+    xhr.setRequestHeader("X-Gemini-Api-Keys", JSON.stringify(activeKeys));
   }
+
+  xhr.upload.onprogress = (evt) => {
+    if (!evt.lengthComputable) return;
+    const pct = Math.round((evt.loaded / evt.total) * 100);
+    const loadedMb = (evt.loaded / 1024 / 1024).toFixed(1);
+    const totalMb = (evt.total / 1024 / 1024).toFixed(1);
+    setProgressUI({
+      title: pct < 100 ? "Envoi de la vidéo…" : "Envoi terminé · réception serveur…",
+      percent: pct,
+      step: `${loadedMb} Mo / ${totalMb} Mo envoyés`,
+      showBgHint: false,
+    });
+  };
+
+  xhr.onload = () => {
+    let data = {};
+    try { data = JSON.parse(xhr.responseText || "{}"); } catch {}
+    if (xhr.status === 202 || xhr.status === 200) {
+      if (data.project_id) {
+        currentProjectId = data.project_id;
+        setProgressUI({
+          title: "Analyse Gemini en cours…",
+          percent: data.progress || 10,
+          step: data.step || "Vidéo reçue, analyse lancée en arrière-plan…",
+          showBgHint: true,
+        });
+        startPollingProject(data.project_id);
+        return;
+      }
+    }
+    $("btnAnalyze").disabled = false;
+    $("loadingState").classList.add("hidden");
+    $("emptyState").classList.remove("hidden");
+    $("analyzeError").textContent = data.detail || "Erreur lors de l'envoi.";
+    $("analyzeError").classList.remove("hidden");
+  };
+
+  xhr.onerror = () => {
+    $("btnAnalyze").disabled = false;
+    $("loadingState").classList.add("hidden");
+    $("emptyState").classList.remove("hidden");
+    $("analyzeError").textContent = "Connexion interrompue pendant l'envoi. Vérifie ton Wi-Fi/4G et réessaie.";
+    $("analyzeError").classList.remove("hidden");
+  };
+
+  xhr.send(fd);
 };
 
 function copyText(txt, label) {

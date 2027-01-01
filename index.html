@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FruitStudio IA v5.0 — Casting Verrouillé</title>
+  <title>FruitStudio IA v5.1 — Casting Verrouillé</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
@@ -77,7 +77,7 @@
       <div class="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-6">
         <div class="flex items-center gap-2.5">
           <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-orange-500 to-orange-600 text-base">🍐</div>
-          <span class="text-sm font-extrabold text-white sm:text-base">FruitStudio <span class="text-orange-500">IA</span> <span class="text-[10px] font-semibold text-zinc-400">v5.0</span></span>
+          <span class="text-sm font-extrabold text-white sm:text-base">FruitStudio <span class="text-orange-500">IA</span> <span class="text-[10px] font-semibold text-zinc-400">v5.1</span></span>
         </div>
 
         <div class="flex flex-wrap items-center gap-1.5">
@@ -247,6 +247,22 @@
               <button id="downloadJsonBtn" type="button" class="rounded-lg border border-white/10 bg-studio-elevated px-3 py-1.5 text-[11px] font-bold text-orange-300">⬇️ JSON</button>
             </div>
           </div>
+          <div id="mergedScriptCard" class="hidden rounded-2xl border border-orange-500/40 bg-studio-card p-4 space-y-3">
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h3 id="mergedScriptTitle" class="text-sm font-extrabold text-white">🎬 Script fusionné (0 → 0 s) — Tout le clip en 1 seul prompt</h3>
+                <p class="text-[11px] text-zinc-400">Personnages listés 1 seule fois en haut · timeline continue dès 0.0s · dialogue 100 % verbatim sans balises parasites.</p>
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button id="copyMergedFullBtn" type="button" class="rounded-xl bg-[#f97316] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#ea580c]">Copier le script complet (0–10 s)</button>
+              <button id="copyMergedShortBtn" type="button" class="rounded-xl border border-white/15 bg-studio-elevated px-3.5 py-2 text-xs font-bold text-orange-300 hover:border-orange-500/60">Copier (Mode image déjà jointe — court)</button>
+            </div>
+            <details class="rounded-xl border border-white/10 bg-studio-bg">
+              <summary class="cursor-pointer select-none px-3 py-2 text-[11px] font-bold text-zinc-300 hover:text-white">Aperçu du script fusionné</summary>
+              <pre id="mergedScriptPreview" class="mono max-h-64 overflow-y-auto whitespace-pre-wrap border-t border-white/10 p-3 text-[10px] leading-relaxed text-zinc-200"></pre>
+            </details>
+          </div>
           <div id="scenesGrid" class="grid grid-cols-1 gap-4 xl:grid-cols-2"></div>
         </div>
 
@@ -318,7 +334,7 @@
     async function copyText(txt, label = 'Copié !') {
       try { await navigator.clipboard.writeText(txt); } catch {
         const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
-              }
+      }
       showToast(label);
     }
 
@@ -618,7 +634,7 @@
       xhr.upload.onprogress = (ev) => {
         if (ev.lengthComputable) {
           const p = Math.round((ev.loaded / ev.total) * 100);
-                    bar.style.width = `${p}%`; pct.textContent = `${p}%`;
+          bar.style.width = `${p}%`; pct.textContent = `${p}%`;
         }
       };
       xhr.onload = () => {
@@ -686,6 +702,197 @@
         img.onerror = reject;
         img.src = URL.createObjectURL(file);
       });
+    }
+
+    // ─── v5.1 Prompt Builders (Merged 0→Xs Script + Relative 0.0s Grok) ───
+    function fmtSec(n) {
+      return Math.max(0, Number(n || 0)).toFixed(1);
+    }
+
+    function fmtAspect(project) {
+      return (project?.platform_format || 'tiktok_9_16') === 'youtube_16_9'
+        ? '16:9 widescreen horizontal (1920x1080 HD)'
+        : '9:16 vertical portrait (1080x1920 HD)';
+    }
+
+    function findFullCharacter(pc, allCharacters) {
+      if (!pc) return null;
+      return (allCharacters || []).find((c) => Number(c.id) === Number(pc.character_id))
+        || (allCharacters || []).find((c) => c.name && pc.name && c.name.toLowerCase() === pc.name.toLowerCase())
+        || null;
+    }
+
+    function getActiveOutfitFor(ch) {
+      const outfits = Array.isArray(ch?.outfits) ? ch.outfits : [];
+      return outfits.find((o) => o.outfit_id === ch?.active_outfit_id) || outfits[outfits.length - 1] || null;
+    }
+
+    function buildRelativeDialogueLines(sc, sceneBaseStart, relOffsetSec, allCharacters, outputLang) {
+      const beats = Array.isArray(sc.dialogue_beats) && sc.dialogue_beats.length
+        ? sc.dialogue_beats
+        : (Array.isArray(sc.speaker_turns) ? sc.speaker_turns : []);
+      if (beats.length) {
+        return beats.map((b) => {
+          const spName = b.speaker || b.speaker_ref || 'Personnage';
+          const matched = (allCharacters || []).find((c) => c.name === spName)
+            || (allCharacters || []).find((c) => String(b.speaker_ref || '') === `existing:${c.id}`);
+          const voice = matched?.voice_profile_en || `natural ${outputLang} voice`;
+          const rawStart = Number(b.start_sec ?? sceneBaseStart);
+          const rawEnd = Number(b.end_sec ?? rawStart);
+          const rStart = Math.max(0, rawStart - sceneBaseStart) + relOffsetSec;
+          const rEnd = Math.max(rStart + 0.2, rawEnd - sceneBaseStart + relOffsetSec);
+          const text = String(b.text ?? b.line_verbatim ?? '').trim();
+          return `${fmtSec(rStart)}s-${fmtSec(rEnd)}s ${spName} (${voice}): "${text}"`;
+        }).filter((l) => !l.endsWith(': ""'));
+      }
+      if (Array.isArray(sc.dialogue_fr) && sc.dialogue_fr.length) {
+        return sc.dialogue_fr.map((line) => String(line || '').trim()).filter(Boolean);
+      }
+      return [];
+    }
+
+    function shiftCameraTimestamps(txt, baseStart, relOffsetSec) {
+      const raw = String(txt || '').trim();
+      if (!raw) return '';
+      return raw.replace(/(\d+(?:\.\d+)?)s\s*[–-]\s*(\d+(?:\.\d+)?)s/g, (_m, a, b) => {
+        const na = Number(a);
+        const nb = Number(b);
+        if (na >= baseStart - 0.5 && nb >= na) {
+          const ra = Math.max(0, na - baseStart) + relOffsetSec;
+          const rb = Math.max(ra, nb - baseStart + relOffsetSec);
+          return `${fmtSec(ra)}s-${fmtSec(rb)}s`;
+        }
+        return `${fmtSec(na)}s-${fmtSec(nb)}s`;
+      });
+    }
+
+    function getClipTotalDuration(clip) {
+      const scenes = Array.isArray(clip?.scenes) ? clip.scenes : [];
+      if (!scenes.length) return Number(clip?.duration_sec || 0);
+      const sumDur = scenes.reduce((acc, s) => {
+        const d = Number(s.duration_sec || (Number(s.end_sec || 0) - Number(s.start_sec || 0)));
+        return acc + (d > 0 ? d : 0);
+      }, 0);
+      return sumDur > 0 ? sumDur : Number(clip?.duration_sec || 0);
+    }
+
+    function buildMergedClipPrompt(clip, project, allCharacters, shortMode = false) {
+      const scenes = Array.isArray(clip?.scenes) ? clip.scenes : [];
+      if (!scenes.length) return '';
+      const outLang = project?.output_language || 'Français';
+      const totalDur = getClipTotalDuration(clip);
+
+      // Unique characters appearing in this clip (listed ONCE at top)
+      const uniq = new Map();
+      scenes.forEach((sc) => {
+        (sc.present_characters || []).forEach((pc) => {
+          const key = pc.character_id ? `id:${pc.character_id}` : `n:${pc.name}`;
+          if (!uniq.has(key)) uniq.set(key, pc);
+        });
+      });
+
+      const castLines = [];
+      uniq.forEach((pc) => {
+        const full = findFullCharacter(pc, allCharacters);
+        const name = full?.name || pc.name;
+        const role = full?.role || pc.role || '';
+        if (shortMode) {
+          const outfitLbl = pc.outfit_label ? ` (${pc.outfit_label})` : '';
+          castLines.push(`- ${name}${role ? ` — ${role}` : ''}${outfitLbl}`);
+        } else {
+          const ageBuild = full?.age_build || role;
+          const ident = full?.identity_prompt || '';
+          const activeO = full ? getActiveOutfitFor(full) : null;
+          const outfitDesc = pc.outfit_description || activeO?.description || '';
+          const outfitPart = outfitDesc ? ` Wearing ${outfitDesc}.` : '';
+          castLines.push(`- ${name}${ageBuild ? ` (${ageBuild})` : ''}: ${ident}${outfitPart}`);
+        }
+      });
+
+      const lines = [
+        shortMode
+          ? `Cinematic hyper-detailed 3D animation (matching attached reference image), ${fmtAspect(project)}, duration 0.0s to ${fmtSec(totalDur)}s.`
+          : `Cinematic hyper-detailed 3D video clip, ${fmtAspect(project)}, duration 0.0s to ${fmtSec(totalDur)}s.`,
+      ];
+
+      if (castLines.length) {
+        lines.push('', shortMode ? 'CHARACTERS (use attached reference image):' : 'LOCKED CHARACTERS (exact identity, zero logos):', ...castLines);
+      }
+
+      lines.push('', 'TIMELINE (relative timestamps starting at 0.0s):');
+      let cursor = 0;
+      const sfxList = [];
+
+      scenes.forEach((sc) => {
+        const origStart = Number(sc.start_sec || 0);
+        const dur = Math.max(0.5, Number(sc.duration_sec || (Number(sc.end_sec || 0) - origStart) || 0));
+        const relStart = cursor;
+        const relEnd = cursor + dur;
+        cursor = relEnd;
+
+        lines.push(`[${fmtSec(relStart)}s-${fmtSec(relEnd)}s] Scene ${sc.scene_number}`);
+        const camParts = [];
+        if (sc.body_pose_framing_en) camParts.push(sc.body_pose_framing_en.trim());
+        if (sc.camera_motion_en) camParts.push(shiftCameraTimestamps(sc.camera_motion_en, origStart, relStart));
+        if (camParts.length) lines.push(`Camera & framing: ${camParts.join(' | ')}`);
+        if (sc.facial_expressions_en) lines.push(`Expressions: ${sc.facial_expressions_en.trim()}`);
+        if (sc.hand_gestures_en) lines.push(`Hands & gestures: ${sc.hand_gestures_en.trim()}`);
+        if (sc.visual_action_en) lines.push(`Action: ${sc.visual_action_en.trim()}`);
+        if (sc.location_lighting_en && !shortMode) lines.push(`Setting: ${sc.location_lighting_en.trim()}`);
+
+        const dlgLines = buildRelativeDialogueLines(sc, origStart, relStart, allCharacters, outLang);
+        if (dlgLines.length) {
+          lines.push(`Dialogue (${outLang}, 100% verbatim):`);
+          dlgLines.forEach((dl) => lines.push(dl));
+        } else {
+          lines.push('Dialogue: (silent reaction, closed mouths)');
+        }
+        if (sc.sfx_fr) sfxList.push(String(sc.sfx_fr).trim());
+        lines.push('');
+      });
+
+      if (sfxList.length) lines.push(`Subtle realistic SFX: ${[...new Set(sfxList)].join('; ')}.`);
+      lines.push('No background music, ambient room tone only. No captions, no on-screen text, no watermarks.');
+      return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    }
+
+    function buildCleanSceneGrokPrompt(sc, project, allCharacters) {
+      const outLang = project?.output_language || 'Français';
+      const origStart = Number(sc.start_sec || 0);
+      const dur = Math.max(0.5, Number(sc.duration_sec || (Number(sc.end_sec || 0) - origStart) || 0));
+
+      const castLines = (sc.present_characters || []).map((pc) => {
+        const full = findFullCharacter(pc, allCharacters);
+        const name = full?.name || pc.name;
+        const ageBuild = full?.age_build || full?.role || pc.role || '';
+        const ident = full?.identity_prompt || '';
+        const outfitDesc = pc.outfit_description || '';
+        return `${name}${ageBuild ? ` (${ageBuild})` : ''}: ${ident}${outfitDesc ? ` Wearing ${outfitDesc}.` : ''}`;
+      });
+
+      const lines = [
+        `Cinematic hyper-detailed 3D video clip, ${fmtAspect(project)}, duration 0.0s to ${fmtSec(dur)}s.`,
+      ];
+      if (castLines.length) lines.push(`Locked characters: ${castLines.join(' | ')}`);
+      if (sc.body_pose_framing_en) lines.push(`Framing & pose: ${sc.body_pose_framing_en.trim()}`);
+      if (sc.camera_motion_en) lines.push(`Camera motion: ${shiftCameraTimestamps(sc.camera_motion_en, origStart, 0)}`);
+      if (sc.facial_expressions_en) lines.push(`Expressions: ${sc.facial_expressions_en.trim()}`);
+      if (sc.hand_gestures_en) lines.push(`Hands & gestures: ${sc.hand_gestures_en.trim()}`);
+      if (sc.visual_action_en) lines.push(`Action: ${sc.visual_action_en.trim()}`);
+      if (sc.location_lighting_en) lines.push(`Environment & lighting: ${sc.location_lighting_en.trim()}`);
+
+      const dlgLines = buildRelativeDialogueLines(sc, origStart, 0, allCharacters, outLang);
+      if (dlgLines.length) {
+        lines.push(`Dialogue (${outLang}, 100% verbatim — all others silent with closed mouths):`);
+        dlgLines.forEach((dl) => lines.push(dl));
+      } else {
+        lines.push('All characters stay silent with expressive reactions and closed mouths.');
+      }
+
+      if (sc.sfx_fr) lines.push(`Subtle realistic SFX: ${sc.sfx_fr}.`);
+      lines.push('Negative constraints: no extra limbs, no extra fingers, no mutated hands, no plastic flat cartoon look, no burned-in subtitles, no on-screen text, no captions, no watermarks, no @handles, no brand logos.');
+      lines.push('No background music, ambient room tone only.');
+      return lines.join('\n');
     }
 
     // ─── Render Workspace (Tabs + Casting Cards + Verbatim Scenes) ────────
@@ -833,7 +1040,21 @@
       if (activeClip && activeClip.analysis_status === 'done' && Array.isArray(activeClip.scenes) && activeClip.scenes.length) {
         scenesSec.classList.remove('hidden');
         document.getElementById('activeClipTitle').textContent = `Clip ${activeClip.clip_index} — ${activeClip.title}`;
-        document.getElementById('activeClipMeta').textContent = `${activeClip.scenes.length} scènes · ${Number(activeClip.duration_sec || 0).toFixed(1)} s · Clé Gemini ${activeClip.used_key_index || '?'}${activeClip.failover_occurred ? ' (bascule auto)' : ''}`;
+        const totalClipDur = getClipTotalDuration(activeClip);
+        const totalDurLabel = fmtSec(totalClipDur);
+        document.getElementById('activeClipMeta').textContent = `${activeClip.scenes.length} scènes · ${totalDurLabel} s · Clé Gemini ${activeClip.used_key_index || '?'}${activeClip.failover_occurred ? ' (bascule auto)' : ''}`;
+
+        const mergedFull = buildMergedClipPrompt(activeClip, currentProject, characters, false);
+        const mergedShort = buildMergedClipPrompt(activeClip, currentProject, characters, true);
+        const mergedCard = document.getElementById('mergedScriptCard');
+        mergedCard.classList.remove('hidden');
+        document.getElementById('mergedScriptTitle').textContent = `🎬 Script fusionné (0 → ${totalDurLabel} s) — Tout le clip en 1 seul prompt`;
+        document.getElementById('copyMergedFullBtn').textContent = `Copier le script complet (0–${totalDurLabel} s)`;
+        document.getElementById('mergedScriptPreview').textContent = mergedFull;
+        document.getElementById('copyMergedFullBtn').onclick = () => copyText(mergedFull, `Script fusionné (0–${totalDurLabel} s) copié !`);
+        document.getElementById('copyMergedShortBtn').onclick = () => copyText(mergedShort, 'Script court (image jointe) copié !');
+
+        const cleanGroks = activeClip.scenes.map((s) => buildCleanSceneGrokPrompt(s, currentProject, characters));
         document.getElementById('scenesGrid').innerHTML = activeClip.scenes.map((s, idx) => `
           <article class="flex flex-col rounded-2xl border border-white/10 bg-studio-card p-4 space-y-2.5">
             <div class="flex items-center justify-between">
@@ -845,7 +1066,7 @@
             <div class="rounded-xl border border-white/10 bg-studio-bg p-2.5 text-[11px] text-zinc-200">${(s.dialogue_fr || []).map(esc).join('<br>')}</div>
             <div id="sc-prev-${idx}" class="hidden"></div>
             <div class="rounded-xl border border-white/10 bg-studio-bg p-2.5"><span class="text-[10px] font-bold text-orange-400">IMAGE PROMPT (EN)</span><p class="mono mt-1 max-h-20 overflow-y-auto text-[10px] text-zinc-300">${esc(s.image_prompt)}</p></div>
-            <div class="rounded-xl border border-white/10 bg-studio-bg p-2.5"><span class="text-[10px] font-bold text-white">GROK PROMPT (EN)</span><p class="mono mt-1 max-h-20 overflow-y-auto text-[10px] text-zinc-300">${esc(s.grok_prompt)}</p></div>
+            <div class="rounded-xl border border-white/10 bg-studio-bg p-2.5"><span class="text-[10px] font-bold text-white">GROK PROMPT (EN · 0.0s→${fmtSec(s.duration_sec || (Number(s.end_sec||0)-Number(s.start_sec||0)))}s)</span><p class="mono mt-1 max-h-20 overflow-y-auto whitespace-pre-wrap text-[10px] text-zinc-300">${esc(cleanGroks[idx])}</p></div>
             <div class="mt-auto grid grid-cols-3 gap-1.5">
               <button data-sci="${idx}" class="rounded-xl bg-studio-elevated py-2 text-[11px] font-bold text-white">Copier Image</button>
               <button data-scm="${idx}" class="rounded-xl bg-[#f97316] py-2 text-[11px] font-bold text-white">Générer (Meta)</button>
@@ -854,7 +1075,7 @@
           </article>`).join('');
 
         document.querySelectorAll('[data-sci]').forEach((b) => b.onclick = () => copyText(activeClip.scenes[b.dataset.sci].image_prompt, 'Image copiée !'));
-        document.querySelectorAll('[data-scg]').forEach((b) => b.onclick = () => copyText(activeClip.scenes[b.dataset.scg].grok_prompt, 'Grok copié !'));
+        document.querySelectorAll('[data-scg]').forEach((b) => b.onclick = () => copyText(cleanGroks[Number(b.dataset.scg)], 'Grok (0.0s) copié !'));
         document.querySelectorAll('[data-scm]').forEach((b) => b.onclick = async () => {
           const idx = Number(b.dataset.scm); const sc = activeClip.scenes[idx];
           const refs = (sc.present_characters || []).map((pc) => pc.reference_image_url).filter(Boolean);
@@ -871,13 +1092,14 @@
           } catch (err) { showToast(err.message, true); } finally { b.disabled = false; b.textContent = 'Générer (Meta)'; }
         });
       } else {
+        document.getElementById('mergedScriptCard').classList.add('hidden');
         scenesSec.classList.add('hidden');
       }
     }
 
     document.getElementById('copyAllMdBtn').addEventListener('click', () => {
       const c = clips.find((x) => x.id === activeClipId); if (!c) return;
-      copyText(c.scenes.map((s) => `## Scène ${s.scene_number}\n**Image:**\n${s.image_prompt}\n\n**Grok:**\n${s.grok_prompt}`).join('\n\n'), 'Markdown copié !');
+      copyText(c.scenes.map((s) => `## Scène ${s.scene_number}\n**Image:**\n${s.image_prompt}\n\n**Grok (0.0s):**\n${buildCleanSceneGrokPrompt(s, currentProject, characters)}`).join('\n\n'), 'Markdown copié !');
     });
     document.getElementById('downloadJsonBtn').addEventListener('click', () => {
       const c = clips.find((x) => x.id === activeClipId); if (!c) return;

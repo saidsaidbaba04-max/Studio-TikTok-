@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FruitStudio IA v4.2</title>
+  <title>FruitStudio IA v4.3</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body { background: radial-gradient(circle at top, #18100a 0%, #09090b 45%, #000000 100%); color: #fff; font-family: system-ui, -apple-system, sans-serif; }
@@ -27,7 +27,7 @@
         <div class="w-10 h-10 rounded-xl btn-orange flex items-center justify-center font-black text-black text-lg">F</div>
         <div>
           <h1 class="text-xl font-bold tracking-tight">FruitStudio IA</h1>
-          <p class="text-xs text-zinc-400">Studio vidéo 3D · v4.2</p>
+          <p class="text-xs text-zinc-400">Studio vidéo 3D · v4.3</p>
         </div>
       </div>
 
@@ -36,7 +36,7 @@
         <button id="tabRegister" class="py-2 rounded-lg text-sm font-semibold text-zinc-400">Inscription</button>
       </div>
 
-      <div id="authAlert" class="hidden mb-4 p-3 rounded-xl text-sm"></div>
+      <div id="authAlert" class="hidden mb-4 p-3 rounded-xl text-sm break-words"></div>
 
       <form id="loginForm" class="space-y-3">
         <input id="loginEmail" type="email" required placeholder="Email" class="input-dark w-full px-3.5 py-2.5 rounded-xl text-sm" />
@@ -112,7 +112,7 @@
               <span class="text-orange-400 ml-2">▾</span>
             </button>
             <div id="universeMenu" class="hidden mt-2 p-3 rounded-xl bg-zinc-950 border border-white/15 space-y-2 text-sm">
-              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" value="auto" class="univ-cb accent-orange-500" checked /> Auto (selon la vidéo)</label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" value="auto" class="univ-cb accent-orange-500" checked /> Auto (fidèle à la vidéo)</label>
               <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" value="fruits_realistic" class="univ-cb accent-orange-500" /> Fruits 3D hyper-réalistes</label>
               <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" value="fruits_crystal" class="univ-cb accent-orange-500" /> Fruits cristal facetté</label>
               <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" value="cockroaches_3d" class="univ-cb accent-orange-500" /> Cafards / Insectes 3D</label>
@@ -145,7 +145,7 @@
             <input id="rephraseToggle" type="checkbox" checked class="w-4 h-4 accent-orange-500" />
           </label>
 
-          <div id="analyzeError" class="hidden p-3 rounded-xl bg-red-500/15 border border-red-500/40 text-red-200 text-xs"></div>
+          <div id="analyzeError" class="hidden p-3 rounded-xl bg-red-500/15 border border-red-500/40 text-red-200 text-xs break-words overflow-x-auto"></div>
 
           <button id="btnAnalyze" class="btn-orange w-full py-3 rounded-xl font-bold text-black text-sm shadow-lg">
             Analyser & Générer
@@ -386,7 +386,7 @@ function updateUniverseSummary() {
   const custom = $("customUniverseInput").value.trim();
   const parts = vals.map((v) => labels[v] || v);
   if (custom) parts.push(custom);
-  $("universeSummary").textContent = parts.length ? parts.join(", ") : "Auto (selon la vidéo)";
+  $("universeSummary").textContent = parts.length ? parts.join(", ") : "Auto (fidèle à la vidéo)";
 }
 
 function getOutputLanguage() {
@@ -436,7 +436,7 @@ function showAuth() {
 function setAuthAlert(msg, ok = false) {
   const el = $("authAlert");
   el.textContent = msg;
-  el.className = `mb-4 p-3 rounded-xl text-sm ${ok ? "bg-emerald-500/15 border border-emerald-500/40 text-emerald-200" : "bg-red-500/15 border border-red-500/40 text-red-200"}`;
+  el.className = `mb-4 p-3 rounded-xl text-sm break-words ${ok ? "bg-emerald-500/15 border border-emerald-500/40 text-emerald-200" : "bg-red-500/15 border border-red-500/40 text-red-200"}`;
 }
 
 $("tabLogin").onclick = () => {
@@ -872,28 +872,59 @@ function renderResult(data) {
   $("emptyState").classList.add("hidden");
   $("resultArea").classList.remove("hidden");
   $("resultMeta").innerHTML = `<span class="font-bold text-white">${data.title || "Projet"}</span><span>${data.platform_format === "youtube_16_9" ? "YouTube 16:9 HD" : "TikTok 9:16 HD"} · ${data.output_language || "Français"}</span>`;
+
   const chars = (data.locked_bible?.characters || []).map((c) => `
-    <div class="text-xs"><span class="font-bold text-orange-400">${c.name} (${c.gender_fr})</span> : ${c.summary_fr}</div>
+    <div class="p-2.5 rounded-xl bg-zinc-950 border border-white/10 text-xs space-y-1">
+      <p><span class="font-bold text-orange-400">${c.name} (${c.gender_fr})</span> : ${c.summary_fr}</p>
+      <details class="text-zinc-400">
+        <summary class="cursor-pointer text-[11px] text-zinc-300 hover:text-orange-400">Voir description & voix verrouillées</summary>
+        <p class="mt-1"><b>Visuel :</b> ${c.visual_string_en || ""}</p>
+        <p class="mt-1"><b>Voix :</b> ${c.voice_profile_en || ""}</p>
+      </details>
+    </div>
   `).join("");
   $("bibleCard").innerHTML = `<p class="text-xs font-bold uppercase tracking-wider text-zinc-400">Bible verrouillée</p>${chars}<p class="text-xs text-zinc-400 pt-1"><b>Décor :</b> ${data.locked_bible?.location_lock_en || ""}</p>`;
 
-  $("scenesGrid").innerHTML = (data.scenes || []).map((s, idx) => `
-    <div class="card rounded-2xl p-4 flex flex-col justify-between gap-3">
-      <div class="space-y-2">
-        <div class="flex items-center justify-between gap-2">
-          <h3 class="font-bold text-sm">Scène ${s.scene_number} · ${s.title_fr}</h3>
-          <span class="px-2 py-0.5 rounded-full bg-orange-500/20 text-orange-300 text-xs font-bold">${s.duration_sec} s</span>
+  $("scenesGrid").innerHTML = (data.scenes || []).map((s, idx) => {
+    const dialogues = Array.isArray(s.dialogue_fr) && s.dialogue_fr.length
+      ? `<div class="p-2.5 rounded-xl bg-orange-500/10 border border-orange-500/25 space-y-1">
+           <p class="text-[10px] font-bold uppercase tracking-wider text-orange-400">Paroles / Dialogues</p>
+           ${s.dialogue_fr.map((line) => `<p class="text-xs text-white leading-relaxed">« ${line} »</p>`).join("")}
+         </div>`
+      : "";
+    const speakers = s.speakers_fr
+      ? `<p class="text-[11px] text-zinc-400"><b class="text-zinc-200">Voix :</b> ${s.speakers_fr}</p>`
+      : "";
+    const sfx = s.sfx_fr
+      ? `<p class="text-[11px] text-zinc-400"><b class="text-zinc-200">SFX :</b> ${s.sfx_fr}</p>`
+      : "";
+
+    return `
+      <div class="card rounded-2xl p-4 flex flex-col justify-between gap-3">
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="font-bold text-sm">Scène ${s.scene_number} · ${s.title_fr}</h3>
+            <span class="px-2 py-0.5 rounded-full bg-orange-500/20 text-orange-300 text-xs font-bold">${s.duration_sec} s</span>
+          </div>
+          <p class="text-xs text-zinc-300">${s.context_fr}</p>
+          ${speakers}
+          ${dialogues}
+          ${sfx}
+          <details class="text-[11px] text-zinc-400 bg-zinc-950/70 rounded-xl p-2 border border-white/10">
+            <summary class="cursor-pointer font-semibold text-zinc-200 hover:text-orange-400">Voir les prompts (Image & Grok)</summary>
+            <p class="mt-2 whitespace-pre-wrap break-words"><b class="text-orange-400">Image :</b>\n${s.image_prompt_en || ""}</p>
+            <p class="mt-2 whitespace-pre-wrap break-words"><b class="text-orange-400">Grok :</b>\n${s.animation_prompt_en || ""}</p>
+          </details>
+          <div id="metaImg-${idx}"></div>
         </div>
-        <p class="text-xs text-zinc-300">${s.context_fr}</p>
-        <div id="metaImg-${idx}"></div>
+        <div class="grid grid-cols-3 gap-1.5 text-[11px] font-semibold">
+          <button onclick='copyText(${JSON.stringify(s.image_prompt_en)}, "Prompt Image")' class="py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-white/10">Copier Image</button>
+          <button id="metaBtn-${idx}" onclick="genMetaImage(${idx})" class="py-2 rounded-lg bg-orange-500/20 hover:bg-orange-500/30 border border-orange-500/50 text-orange-300">Générer (Meta)</button>
+          <button onclick='copyText(${JSON.stringify(s.animation_prompt_en)}, "Prompt Grok")' class="py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-white/10">Copier Grok</button>
+        </div>
       </div>
-      <div class="grid grid-cols-3 gap-1.5 text-[11px] font-semibold">
-        <button onclick='copyText(${JSON.stringify(s.image_prompt_en)}, "Prompt Image")' class="py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-white/10">Copier Image</button>
-        <button id="metaBtn-${idx}" onclick="genMetaImage(${idx})" class="py-2 rounded-lg bg-orange-500/20 hover:bg-orange-500/30 border border-orange-500/50 text-orange-300">Générer (Meta)</button>
-        <button onclick='copyText(${JSON.stringify(s.animation_prompt_en)}, "Prompt Grok")' class="py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-white/10">Copier Grok</button>
-      </div>
-    </div>
-  `).join("");
+    `;
+  }).join("");
 
   $("montageCard").innerHTML = `<p class="text-xs font-bold text-orange-400 mb-1">Montage final (CapCut / TikTok)</p><p class="text-xs text-zinc-200">${data.montage_final?.cta_overlay_fr || ""}</p><p class="text-xs text-zinc-400 mt-1">${data.montage_final?.notes_fr || ""}</p>`;
 }

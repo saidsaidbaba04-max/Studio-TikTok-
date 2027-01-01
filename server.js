@@ -52,7 +52,7 @@ const CHARACTER_UNIVERSES = {
   humans_realistic: "Semi-realistic emotional 3D humans with authentic skin grain, beard/hair fibers, micro-expressions, realistic fabrics, and warm dramatic lighting.",
 };
 
-const SYSTEM_PROMPT = `You are FruitStudio IA V4.1, a cinematic 3D video director and prompt engineer.
+const SYSTEM_PROMPT = `You are FruitStudio IA V4.2, a cinematic 3D video director and prompt engineer.
 Analyze BOTH video visuals and audio track (speech in ANY source language, cuts, timing, tone, SFX) of the attached MP4 and return strictly valid JSON.
 RULES:
 1. Match real source scene durations (NEVER force 10s; 10.0s is strictly the ceiling, split longer beats cleanly).
@@ -142,6 +142,7 @@ async function initDb() {
       created_at TIMESTAMPTZ DEFAULT NOW()
     );
     ALTER TABLE users ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
+
     CREATE TABLE IF NOT EXISTS projects (
       id SERIAL PRIMARY KEY,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -151,9 +152,21 @@ async function initDb() {
       output_language TEXT NOT NULL DEFAULT 'Français',
       rephrase_enabled BOOLEAN NOT NULL DEFAULT TRUE,
       result_json JSONB,
+      analysis_status TEXT NOT NULL DEFAULT 'idle',
+      analysis_progress INTEGER NOT NULL DEFAULT 0,
+      analysis_step TEXT,
+      analysis_error TEXT,
+      used_key_index INTEGER,
+      failover_occurred BOOLEAN NOT NULL DEFAULT FALSE,
       created_at TIMESTAMPTZ DEFAULT NOW(),
       updated_at TIMESTAMPTZ DEFAULT NOW()
     );
+    ALTER TABLE projects ADD COLUMN IF NOT EXISTS analysis_status TEXT NOT NULL DEFAULT 'idle';
+    ALTER TABLE projects ADD COLUMN IF NOT EXISTS analysis_progress INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE projects ADD COLUMN IF NOT EXISTS analysis_step TEXT;
+    ALTER TABLE projects ADD COLUMN IF NOT EXISTS analysis_error TEXT;
+    ALTER TABLE projects ADD COLUMN IF NOT EXISTS used_key_index INTEGER;
+    ALTER TABLE projects ADD COLUMN IF NOT EXISTS failover_occurred BOOLEAN NOT NULL DEFAULT FALSE;
   `);
 
   const adminEmail = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
@@ -301,13 +314,17 @@ function resolveFormat(key) {
   return PLATFORM_FORMATS[key] || PLATFORM_FORMATS.tiktok_9_16;
 }
 
-function buildUniverseText(rawList, customText) {
-  let list = [];
+function parseUniversesList(rawList) {
   try {
-    list = Array.isArray(rawList) ? rawList : JSON.parse(rawList || '["auto"]');
+    const parsed = Array.isArray(rawList) ? rawList : JSON.parse(rawList || '["auto"]');
+    return Array.isArray(parsed) && parsed.length ? parsed : ["auto"];
   } catch {
-    list = ["auto"];
+    return ["auto"];
   }
+}
+
+function buildUniverseText(rawList, customText) {
+  const list = parseUniversesList(rawList);
   const parts = [];
   for (const k of list) {
     if (k === "custom" && customText) parts.push(`Custom: ${customText}`);
@@ -315,6 +332,171 @@ function buildUniverseText(rawList, customText) {
   }
   if (customText && !parts.some((p) => p.startsWith("Custom:"))) parts.push(`Custom: ${customText}`);
   return parts.length ? parts.join("\n- ") : CHARACTER_UNIVERSES.auto;
+}
+
+async function updateJobStatus(projectId, userId, { status, progress, step, error = null }) {
+  if (!pool) return;
+  await pool.query(
+    `UPDATE projects
+     SET analysis_status = $1,
+         analysis_progress = $2,
+         analysis_step = $3,
+         analysis_error = $4,
+         updated_at = NOW()
+     WHERE id = $5 AND user_id = $6`,
+    [status, progress, step, error, projectId, userId]
+  ).catch((err) => console.error("[FruitStudio] updateJobStatus:", err.message));
+}
+
+// ─── Background Analysis Worker ──────────────────────────────────────────────
+
+async function runBackgroundAnalysis({
+  projectId,
+  userId,
+  tmpPath,
+  mimeType,
+  keys,
+  fmt,
+  outputLanguage,
+  rephraseEnabled,
+  swaps,
+  customUniverse,
+  universeRawList,
+  initialTitle,
+}) {
+  const cleanupLocal = () => {
+    if (tmpPath && fs.existsSync(tmpPath)) fsp.unlink(tmpPath).catch(() => {});
+  };
+
+  const universeText = buildUniverseText(universeRawList, customUniverse);
+  const userPrompt = [
+    "Analyze the attached MP4 video (visual + audio) scene by scene and output the complete V4.2 JSON.",
+    `FORMAT: ${fmt.key} -> ${fmt.framing_en}`,
+    `CHARACTER UNIVERSES:\n- ${universeText}`,
+    swaps ? `USER SWAPS: ${swaps}` : "USER SWAPS: None (adapt automatically).",
+    `OUTPUT DIALOGUE LANGUAGE: ${outputLanguage}`,
+    rephraseEnabled
+      ? `REPHRASE: ON — rewrite every line in ${outputLanguage} with 100% original wording (15-22 words max per 10s).`
+      : `REPHRASE: OFF — translate faithfully into ${outputLanguage}.`,
+  ].join("\n\n");
+
+  let lastErr = null;
+  try {
+    for (let i = 0; i < keys.length; i++) {
+      const apiKey = keys[i];
+      const ai = new GoogleGenAI({ apiKey });
+      let uploadedFile = null;
+      try {
+        await updateJobStatus(projectId, userId, {
+          status: "processing",
+          progress: 20,
+          step: i > 0 ? `Bascule sur la Clé ${i + 1}… envoi vers Gemini` : "Envoi de la vidéo vers Gemini…",
+        });
+
+        uploadedFile = await ai.files.upload({
+          file: tmpPath,
+          config: { mimeType: mimeType || "video/mp4" },
+        });
+
+        let pollProgress = 30;
+        await updateJobStatus(projectId, userId, {
+          status: "processing",
+          progress: pollProgress,
+          step: "Traitement audio & vidéo par Gemini…",
+        });
+
+        const started = Date.now();
+        while (uploadedFile.state === "PROCESSING") {
+          if (Date.now() - started > 300_000) throw new Error("Traitement vidéo trop long (timeout).");
+          await new Promise((r) => setTimeout(r, 2500));
+          uploadedFile = await ai.files.get({ name: uploadedFile.name });
+          if (pollProgress < 58) {
+            pollProgress += 4;
+            await updateJobStatus(projectId, userId, {
+              status: "processing",
+              progress: pollProgress,
+              step: "Traitement audio & vidéo par Gemini…",
+            });
+          }
+        }
+        if (uploadedFile.state === "FAILED") throw new Error("Échec du traitement vidéo par Gemini.");
+
+        await updateJobStatus(projectId, userId, {
+          status: "processing",
+          progress: 70,
+          step: "Génération des scènes et des prompts 3D…",
+        });
+
+        const response = await ai.models.generateContent({
+          model: GEMINI_MODEL,
+          contents: [uploadedFile, userPrompt],
+          config: {
+            systemInstruction: SYSTEM_PROMPT,
+            responseMimeType: "application/json",
+            responseSchema: ANALYSIS_SCHEMA,
+          },
+        });
+
+        const result = JSON.parse(response.text);
+        result.platform_format = fmt.key;
+        result.output_language = outputLanguage;
+        result.used_key_index = i + 1;
+        result.failover_occurred = i > 0;
+
+        const shouldReplaceTitle =
+          !initialTitle ||
+          initialTitle === "Nouveau projet" ||
+          initialTitle === "Analyse en cours…";
+        const finalTitle = shouldReplaceTitle && result.title ? result.title : (initialTitle || "Projet FruitStudio");
+
+        await pool.query(
+          `UPDATE projects
+           SET title = $1,
+               result_json = $2::jsonb,
+               analysis_status = 'done',
+               analysis_progress = 100,
+               analysis_step = 'Terminé & sauvegardé !',
+               analysis_error = NULL,
+               used_key_index = $3,
+               failover_occurred = $4,
+               updated_at = NOW()
+           WHERE id = $5 AND user_id = $6`,
+          [finalTitle, JSON.stringify(result), i + 1, i > 0, projectId, userId]
+        );
+        return;
+      } catch (err) {
+        lastErr = err;
+        if (isQuotaError(err) && i < keys.length - 1) {
+          await updateJobStatus(projectId, userId, {
+            status: "processing",
+            progress: 18,
+            step: `Quota atteint sur Clé ${i + 1}, bascule vers Clé ${i + 2}…`,
+          });
+          continue;
+        }
+        break;
+      } finally {
+        if (uploadedFile?.name) ai.files.delete({ name: uploadedFile.name }).catch(() => {});
+      }
+    }
+
+    const cleanMsg = `Erreur Gemini : ${scrubSecrets(lastErr?.message || String(lastErr), keys)}`;
+    await updateJobStatus(projectId, userId, {
+      status: "error",
+      progress: 0,
+      step: "Échec de l'analyse",
+      error: cleanMsg,
+    });
+  } catch (fatal) {
+    await updateJobStatus(projectId, userId, {
+      status: "error",
+      progress: 0,
+      step: "Échec de l'analyse",
+      error: scrubSecrets(fatal?.message || String(fatal), keys),
+    });
+  } finally {
+    cleanupLocal();
+  }
 }
 
 // ─── Express App ─────────────────────────────────────────────────────────────
@@ -340,8 +522,9 @@ app.get("/logo.png", (_req, res) => {
 app.get("/health", (_req, res) => {
   res.json({
     status: "ok",
-    version: "4.1.1-node",
+    version: "4.2.0-node",
     max_upload_mb: MAX_UPLOAD_MB,
+    background_jobs: true,
     db_configured: Boolean(pool),
     admin_code_configured: Boolean(ADMIN_ACCESS_CODE),
     auto_ping_enabled: Boolean(process.env.RENDER_EXTERNAL_URL),
@@ -468,23 +651,58 @@ app.delete("/api/admin/users/:id", requireDb, requireAuth, requireAdmin, async (
   return res.json({ ok: true });
 });
 
-// ─── Multi-Projects CRUD ─────────────────────────────────────────────────────
+// ─── Multi-Projects CRUD + Live Status ───────────────────────────────────────
 
 app.get("/api/projects", requireDb, requireAuth, async (req, res) => {
   const { rows } = await pool.query(
-    "SELECT id, title, platform_format, character_universes, output_language, rephrase_enabled, result_json, created_at, updated_at FROM projects WHERE user_id = $1 ORDER BY updated_at DESC",
+    `SELECT id, title, platform_format, character_universes, output_language, rephrase_enabled,
+            result_json, analysis_status, analysis_progress, analysis_step, analysis_error,
+            used_key_index, failover_occurred, created_at, updated_at
+     FROM projects
+     WHERE user_id = $1
+     ORDER BY updated_at DESC`,
     [req.user.id]
   );
   return res.json({ projects: rows });
 });
 
+app.get("/api/projects/:id/status", requireDb, requireAuth, async (req, res) => {
+  const id = Number(req.params.id);
+  const { rows } = await pool.query(
+    `SELECT id, title, platform_format, output_language,
+            analysis_status, analysis_progress, analysis_step, analysis_error,
+            used_key_index, failover_occurred,
+            CASE WHEN analysis_status = 'done' THEN result_json ELSE NULL END AS result_json
+     FROM projects
+     WHERE id = $1 AND user_id = $2`,
+    [id, req.user.id]
+  );
+  if (!rows.length) return res.status(404).json({ detail: "Projet introuvable." });
+  return res.json({ project: rows[0] });
+});
+
 app.post("/api/projects", requireDb, requireAuth, async (req, res) => {
-  const { title = "Nouveau projet", platform_format = "tiktok_9_16", character_universes = ["auto"], output_language = "Français", rephrase_enabled = true, result_json = null } = req.body || {};
+  const {
+    title = "Nouveau projet",
+    platform_format = "tiktok_9_16",
+    character_universes = ["auto"],
+    output_language = "Français",
+    rephrase_enabled = true,
+    result_json = null,
+  } = req.body || {};
   const { rows } = await pool.query(
     `INSERT INTO projects (user_id, title, platform_format, character_universes, output_language, rephrase_enabled, result_json)
      VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7::jsonb)
      RETURNING *`,
-    [req.user.id, String(title).trim() || "Nouveau projet", platform_format, JSON.stringify(character_universes), output_language, Boolean(rephrase_enabled), result_json ? JSON.stringify(result_json) : null]
+    [
+      req.user.id,
+      String(title).trim() || "Nouveau projet",
+      platform_format,
+      JSON.stringify(character_universes),
+      output_language,
+      Boolean(rephrase_enabled),
+      result_json ? JSON.stringify(result_json) : null,
+    ]
   );
   return res.status(201).json({ project: rows[0] });
 });
@@ -523,7 +741,7 @@ app.delete("/api/projects/:id", requireDb, requireAuth, async (req, res) => {
   return res.json({ ok: true });
 });
 
-// ─── Video Analysis (150 MB + 3-Key Gemini BYOK Pool + Auto-Failover 429) ───
+// ─── Video Analysis (150 MB + Background Job + Auto-Failover 429) ───────────
 
 function handleVideoUpload(req, res, next) {
   upload.single("video")(req, res, (err) => {
@@ -540,12 +758,16 @@ function handleVideoUpload(req, res, next) {
 app.post("/api/analyze", requireDb, requireAuth, handleVideoUpload, async (req, res) => {
   const tmpPath = req.file?.path;
   const keys = resolveGeminiKeys(req);
-  const cleanupLocal = () => { if (tmpPath && fs.existsSync(tmpPath)) fsp.unlink(tmpPath).catch(() => {}); };
+  const cleanupLocal = () => {
+    if (tmpPath && fs.existsSync(tmpPath)) fsp.unlink(tmpPath).catch(() => {});
+  };
 
   if (!req.file) return res.status(400).json({ detail: "Importe d'abord une vidéo MP4." });
   if (!keys.length) {
     cleanupLocal();
-    return res.status(400).json({ detail: "Ajoute au moins une clé API Gemini active dans les réglages (https://aistudio.google.com/apikey)." });
+    return res.status(400).json({
+      detail: "Ajoute au moins une clé API Gemini active dans les réglages (https://aistudio.google.com/apikey).",
+    });
   }
 
   const fmt = resolveFormat(req.body?.platform_format);
@@ -553,57 +775,72 @@ app.post("/api/analyze", requireDb, requireAuth, handleVideoUpload, async (req, 
   const rephraseEnabled = String(req.body?.rephrase_enabled ?? "true") !== "false";
   const swaps = String(req.body?.swaps || "").trim();
   const customUniverse = String(req.body?.custom_universe || "").trim();
-  const universeText = buildUniverseText(req.body?.character_universes, customUniverse);
+  const universeList = parseUniversesList(req.body?.character_universes);
+  const requestedTitle = String(req.body?.project_title || "").trim() || "Analyse en cours…";
+  const requestedProjectId = Number(req.body?.project_id || 0) || null;
 
-  const userPrompt = [
-    "Analyze the attached MP4 video (visual + audio) scene by scene and output the complete V4.1 JSON.",
-    `FORMAT: ${fmt.key} -> ${fmt.framing_en}`,
-    `CHARACTER UNIVERSES:\n- ${universeText}`,
-    swaps ? `USER SWAPS: ${swaps}` : "USER SWAPS: None (adapt automatically).",
-    `OUTPUT DIALOGUE LANGUAGE: ${outputLanguage}`,
-    rephraseEnabled
-      ? `REPHRASE: ON — rewrite every line in ${outputLanguage} with 100% original wording (15-22 words max per 10s).`
-      : `REPHRASE: OFF — translate faithfully into ${outputLanguage}.`,
-  ].join("\n\n");
-
-  let lastErr = null;
   try {
-    for (let i = 0; i < keys.length; i++) {
-      const apiKey = keys[i];
-      const ai = new GoogleGenAI({ apiKey });
-      let uploadedFile = null;
-      try {
-        uploadedFile = await ai.files.upload({ file: tmpPath, config: { mimeType: req.file.mimetype || "video/mp4" } });
-        const started = Date.now();
-        while (uploadedFile.state === "PROCESSING") {
-          if (Date.now() - started > 240_000) throw new Error("Traitement vidéo trop long (timeout).");
-          await new Promise((r) => setTimeout(r, 2000));
-          uploadedFile = await ai.files.get({ name: uploadedFile.name });
-        }
-        if (uploadedFile.state === "FAILED") throw new Error("Échec du traitement vidéo par Gemini.");
-
-        const response = await ai.models.generateContent({
-          model: GEMINI_MODEL,
-          contents: [uploadedFile, userPrompt],
-          config: { systemInstruction: SYSTEM_PROMPT, responseMimeType: "application/json", responseSchema: ANALYSIS_SCHEMA },
-        });
-        const result = JSON.parse(response.text);
-        result.platform_format = fmt.key;
-        result.output_language = outputLanguage;
-        result.used_key_index = i + 1;
-        result.failover_occurred = i > 0;
-        return res.json(result);
-      } catch (err) {
-        lastErr = err;
-        if (isQuotaError(err) && i < keys.length - 1) continue;
-        break;
-      } finally {
-        if (uploadedFile?.name) ai.files.delete({ name: uploadedFile.name }).catch(() => {});
-      }
+    let projectRow = null;
+    if (requestedProjectId) {
+      const { rows } = await pool.query(
+        `UPDATE projects
+         SET title = $1,
+             platform_format = $2,
+             character_universes = $3::jsonb,
+             output_language = $4,
+             rephrase_enabled = $5,
+             analysis_status = 'processing',
+             analysis_progress = 10,
+             analysis_step = 'Vidéo reçue, lancement en arrière-plan…',
+             analysis_error = NULL,
+             updated_at = NOW()
+         WHERE id = $6 AND user_id = $7
+         RETURNING id, title`,
+        [requestedTitle, fmt.key, JSON.stringify(universeList), outputLanguage, rephraseEnabled, requestedProjectId, req.user.id]
+      );
+      if (rows.length) projectRow = rows[0];
     }
-    return res.status(isQuotaError(lastErr) ? 429 : 502).json({ detail: `Erreur Gemini : ${scrubSecrets(lastErr?.message || String(lastErr), keys)}` });
-  } finally {
+
+    if (!projectRow) {
+      const { rows } = await pool.query(
+        `INSERT INTO projects (
+           user_id, title, platform_format, character_universes, output_language, rephrase_enabled,
+           analysis_status, analysis_progress, analysis_step, analysis_error
+         )
+         VALUES ($1, $2, $3, $4::jsonb, $5, $6, 'processing', 10, 'Vidéo reçue, lancement en arrière-plan…', NULL)
+         RETURNING id, title`,
+        [req.user.id, requestedTitle, fmt.key, JSON.stringify(universeList), outputLanguage, rephraseEnabled]
+      );
+      projectRow = rows[0];
+    }
+
+    // Lancement en arrière-plan (ne bloque pas la réponse HTTP)
+    setImmediate(() => {
+      runBackgroundAnalysis({
+        projectId: projectRow.id,
+        userId: req.user.id,
+        tmpPath,
+        mimeType: req.file.mimetype || "video/mp4",
+        keys,
+        fmt,
+        outputLanguage,
+        rephraseEnabled,
+        swaps,
+        customUniverse,
+        universeRawList: universeList,
+        initialTitle: projectRow.title,
+      });
+    });
+
+    return res.status(202).json({
+      project_id: projectRow.id,
+      status: "processing",
+      progress: 10,
+      step: "Vidéo reçue, lancement en arrière-plan…",
+    });
+  } catch (err) {
     cleanupLocal();
+    return res.status(500).json({ detail: `Impossible de démarrer l'analyse : ${err.message}` });
   }
 });
 
@@ -638,7 +875,7 @@ app.post("/api/generate-image", requireDb, requireAuth, async (req, res) => {
 initDb().catch((err) => console.error("[FruitStudio] Erreur init DB :", err.message));
 
 app.listen(PORT, "0.0.0.0", () => {
-  console.log(`[FruitStudio IA v4.1.1-node] Port ${PORT} (upload max ${MAX_UPLOAD_MB} Mo)`);
+  console.log(`[FruitStudio IA v4.2.0-node] Port ${PORT} (upload max ${MAX_UPLOAD_MB} Mo · arrière-plan actif)`);
   const renderUrl = (process.env.RENDER_EXTERNAL_URL || "").trim().replace(/\/$/, "");
   if (renderUrl) {
     setInterval(() => { fetch(`${renderUrl}/health`).catch(() => {}); }, KEEP_ALIVE_MS);

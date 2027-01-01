@@ -427,9 +427,23 @@ async function runBackgroundAnalysis({
           step: "Génération des scènes et des prompts 3D…",
         });
 
+        // FIX videoDuration : on envoie uniquement fileData (fileUri + mimeType) sans videoMetadata
         const response = await ai.models.generateContent({
           model: GEMINI_MODEL,
-          contents: [uploadedFile, userPrompt],
+          contents: [
+            {
+              role: "user",
+              parts: [
+                {
+                  fileData: {
+                    fileUri: uploadedFile.uri,
+                    mimeType: uploadedFile.mimeType || mimeType || "video/mp4",
+                  },
+                },
+                { text: userPrompt },
+              ],
+            },
+          ],
           config: {
             systemInstruction: SYSTEM_PROMPT,
             responseMimeType: "application/json",
@@ -522,7 +536,7 @@ app.get("/logo.png", (_req, res) => {
 app.get("/health", (_req, res) => {
   res.json({
     status: "ok",
-    version: "4.2.0-node",
+    version: "4.2.1-node",
     max_upload_mb: MAX_UPLOAD_MB,
     background_jobs: true,
     db_configured: Boolean(pool),
@@ -814,7 +828,6 @@ app.post("/api/analyze", requireDb, requireAuth, handleVideoUpload, async (req, 
       projectRow = rows[0];
     }
 
-    // Lancement en arrière-plan (ne bloque pas la réponse HTTP)
     setImmediate(() => {
       runBackgroundAnalysis({
         projectId: projectRow.id,
@@ -875,7 +888,7 @@ app.post("/api/generate-image", requireDb, requireAuth, async (req, res) => {
 initDb().catch((err) => console.error("[FruitStudio] Erreur init DB :", err.message));
 
 app.listen(PORT, "0.0.0.0", () => {
-  console.log(`[FruitStudio IA v4.2.0-node] Port ${PORT} (upload max ${MAX_UPLOAD_MB} Mo · arrière-plan actif)`);
+  console.log(`[FruitStudio IA v4.2.1-node] Port ${PORT} (upload max ${MAX_UPLOAD_MB} Mo · arrière-plan actif)`);
   const renderUrl = (process.env.RENDER_EXTERNAL_URL || "").trim().replace(/\/$/, "");
   if (renderUrl) {
     setInterval(() => { fetch(`${renderUrl}/health`).catch(() => {}); }, KEEP_ALIVE_MS);

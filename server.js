@@ -24,7 +24,8 @@ const GEMINI_MODEL = (process.env.GEMINI_MODEL || "gemini-2.5-flash").trim();
 const META_IMAGES_ENDPOINT = "https://api.meta.ai/v1/images/generations";
 const META_IMAGE_MODEL = "muse-image-2.0";
 const SESSION_COOKIE = "fs_session";
-const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+const MAX_UPLOAD_MB = 150;
+const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
 const KEEP_ALIVE_MS = 300_000;
 
 const PLATFORM_FORMATS = {
@@ -51,7 +52,7 @@ const CHARACTER_UNIVERSES = {
   humans_realistic: "Semi-realistic emotional 3D humans with authentic skin grain, beard/hair fibers, micro-expressions, realistic fabrics, and warm dramatic lighting.",
 };
 
-const SYSTEM_PROMPT = `You are FruitStudio IA V4.0, a cinematic 3D video director and prompt engineer.
+const SYSTEM_PROMPT = `You are FruitStudio IA V4.1, a cinematic 3D video director and prompt engineer.
 Analyze BOTH video visuals and audio track (speech in ANY source language, cuts, timing, tone, SFX) of the attached MP4 and return strictly valid JSON.
 RULES:
 1. Match real source scene durations (NEVER force 10s; 10.0s is strictly the ceiling, split longer beats cleanly).
@@ -330,10 +331,17 @@ app.get("/", (_req, res) => {
   res.sendFile(path.join(__dirname, "index.html"));
 });
 
+app.get("/logo.png", (_req, res) => {
+  const logoPath = path.join(__dirname, "logo.png");
+  if (!fs.existsSync(logoPath)) return res.status(404).end();
+  return res.sendFile(logoPath);
+});
+
 app.get("/health", (_req, res) => {
   res.json({
     status: "ok",
-    version: "4.1.0-node",
+    version: "4.1.1-node",
+    max_upload_mb: MAX_UPLOAD_MB,
     db_configured: Boolean(pool),
     admin_code_configured: Boolean(ADMIN_ACCESS_CODE),
     auto_ping_enabled: Boolean(process.env.RENDER_EXTERNAL_URL),
@@ -515,9 +523,21 @@ app.delete("/api/projects/:id", requireDb, requireAuth, async (req, res) => {
   return res.json({ ok: true });
 });
 
-// ─── Video Analysis (3-Key Gemini BYOK Pool + Auto-Failover 429) ────────────
+// ─── Video Analysis (150 MB + 3-Key Gemini BYOK Pool + Auto-Failover 429) ───
 
-app.post("/api/analyze", requireDb, requireAuth, upload.single("video"), async (req, res) => {
+function handleVideoUpload(req, res, next) {
+  upload.single("video")(req, res, (err) => {
+    if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE") {
+      return res.status(413).json({
+        detail: `Vidéo trop lourde : limite maximale de ${MAX_UPLOAD_MB} Mo.`,
+      });
+    }
+    if (err) return res.status(400).json({ detail: `Erreur upload : ${err.message}` });
+    next();
+  });
+}
+
+app.post("/api/analyze", requireDb, requireAuth, handleVideoUpload, async (req, res) => {
   const tmpPath = req.file?.path;
   const keys = resolveGeminiKeys(req);
   const cleanupLocal = () => { if (tmpPath && fs.existsSync(tmpPath)) fsp.unlink(tmpPath).catch(() => {}); };
@@ -536,7 +556,7 @@ app.post("/api/analyze", requireDb, requireAuth, upload.single("video"), async (
   const universeText = buildUniverseText(req.body?.character_universes, customUniverse);
 
   const userPrompt = [
-    "Analyze the attached MP4 video (visual + audio) scene by scene and output the complete V4.0 JSON.",
+    "Analyze the attached MP4 video (visual + audio) scene by scene and output the complete V4.1 JSON.",
     `FORMAT: ${fmt.key} -> ${fmt.framing_en}`,
     `CHARACTER UNIVERSES:\n- ${universeText}`,
     swaps ? `USER SWAPS: ${swaps}` : "USER SWAPS: None (adapt automatically).",
@@ -556,7 +576,7 @@ app.post("/api/analyze", requireDb, requireAuth, upload.single("video"), async (
         uploadedFile = await ai.files.upload({ file: tmpPath, config: { mimeType: req.file.mimetype || "video/mp4" } });
         const started = Date.now();
         while (uploadedFile.state === "PROCESSING") {
-          if (Date.now() - started > 180_000) throw new Error("Traitement vidéo trop long (timeout).");
+          if (Date.now() - started > 240_000) throw new Error("Traitement vidéo trop long (timeout).");
           await new Promise((r) => setTimeout(r, 2000));
           uploadedFile = await ai.files.get({ name: uploadedFile.name });
         }
@@ -618,7 +638,7 @@ app.post("/api/generate-image", requireDb, requireAuth, async (req, res) => {
 initDb().catch((err) => console.error("[FruitStudio] Erreur init DB :", err.message));
 
 app.listen(PORT, "0.0.0.0", () => {
-  console.log(`[FruitStudio IA v4.1-node] Port ${PORT}`);
+  console.log(`[FruitStudio IA v4.1.1-node] Port ${PORT} (upload max ${MAX_UPLOAD_MB} Mo)`);
   const renderUrl = (process.env.RENDER_EXTERNAL_URL || "").trim().replace(/\/$/, "");
   if (renderUrl) {
     setInterval(() => { fetch(`${renderUrl}/health`).catch(() => {}); }, KEEP_ALIVE_MS);

@@ -22,7 +22,8 @@ const PORT = Number(process.env.PORT || 8000);
 const DATABASE_URL = (process.env.DATABASE_URL || "").trim();
 const JWT_SECRET = (process.env.JWT_SECRET || "").trim() || crypto.randomBytes(32).toString("hex");
 const ADMIN_ACCESS_CODE = (process.env.ADMIN_ACCESS_CODE || "").trim();
-const GEMINI_MODEL = (process.env.GEMINI_MODEL || "gemini-3.5-flash-lite").trim();
+const DEFAULT_GEMINI_MODEL = "gemini-helium";
+const GEMINI_MODEL = (process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL).trim();
 const META_GENERATIONS_ENDPOINT = "https://api.meta.ai/v1/images/generations";
 const META_EDITS_ENDPOINT = "https://api.meta.ai/v1/images/edits";
 const META_IMAGE_MODEL = "muse-image-2.0";
@@ -88,24 +89,40 @@ const CHARACTER_UNIVERSES = {
   },
 };
 
-// ─── v5.0 Master System Prompt (Casting First + 100% Verbatim Dialogue) ─────
+// ─── v5.2 Master System Prompt (Strict New-Cast Detection + Verbatim Dialogue) ─────
 
-const SYSTEM_PROMPT_V5_CLIP = `You are **FruitStudio IA V5.0 — Locked Casting Director & Verbatim Script Analyst**.
+const SYSTEM_PROMPT_V5_CLIP = `You are **FruitStudio IA V5.2 — Locked Casting Director & Verbatim Script Analyst**.
 Analyze BOTH the visual track and the audio track of the attached video clip carefully. Return strictly valid JSON matching the required schema (NO markdown fences).
 
-### CORE V5.0 RULES (NON-NEGOTIABLE)
+### CORE V5.2 RULES (NON-NEGOTIABLE)
 
 1. **100% VERBATIM STORY & DIALOGUE — ZERO PARAPHRASING, ZERO SUMMARIZING**
-   - NEVER rewrite, shorten, censor, summarize, or impose any word-count cap on the spoken dialogue.
-   - If \`output_language\` matches the source video's spoken language: produce an **exact word-for-word transcription** in strict chronological order.
+   - NEVER rewrite, shorten, censor, summarize, fix, invent, or impose any word-count cap on the spoken dialogue.
+   - Preserve exact spelling (ZERO typos — e.g. "Héritage", NOT "Hérritage"), exact filler words ("euh", "ah", "oh"), hesitations, punctuation, and exact numbers.
+   - If \`output_language\` matches the source video's spoken language: produce a **100% identical word-for-word transcription** in strict chronological order, including EVERY speaker's lines (even secondary/shopkeeper/passerby characters!).
    - If \`output_language\` differs from the source video's spoken language: produce a **literal, faithful sentence-by-sentence translation** with ZERO cuts or omissions.
    - ONLY swap spoken proper names to the corresponding new original character \`name\`s.
 
-2. **STABLE IDENTITY MATCHING (\`source_look\`) — NOT CLOTHES ALONE**
-   - When EXISTING locked project characters are provided, match every person/character in the clip against them by **stable identity first**: facial structure, exact age, build/body proportions, skin/species, hair/mustache/beard, and voice timbre.
-   - NEVER assume a character is "new" just because they changed clothes!
-   - If an existing character wears a DIFFERENT outfit than their current \`active_outfit\`, keep their \`existing_character_id\` and report the new outfit in \`outfit_changes\`.
-   - If a character genuinely does NOT match any existing \`source_look\`, add them to \`new_characters\`.
+2. **EXHAUSTIVE HEADCOUNT & STRICT NEW-CHARACTER DETECTION (CRITICAL!)**
+   - **ACTIVE CHARACTERS vs. SILENT BACKGROUND EXTRAS (CRITICAL DISTINCTION)**:
+     - **ACTIVE characters** (go into \`matched_existing_character_ids\` / \`new_characters\` and casting cards): ANY character who **speaks**, interacts directly with a main character, OR carries a featured/close-up narrative role (e.g., the jeweler, the watermelon boss, a doctor, a waiter taking an order).
+     - **SILENT BACKGROUND EXTRAS / PASSERSBY** (NEVER added to \`new_characters\`, NEVER trigger casting validation, NEVER counted in \`total_distinct_characters_seen\`): silent pedestrians in a street, blurred crowd members, motionless bodyguards standing silently behind a desk, background waiters, distant diners. Describe them purely inside each scene's optional \`background_extras_en\` field (e.g., "Two silent muscular bodyguards in black suits and earpieces standing still behind the desk").
+   - STEP A (FIRST, before matching anyone): Count EVERY distinct **ACTIVE** character visible in ANY frame OR speaking ANY line in the audio (foreground, behind a counter, side angle, close-up, even if they only appear in 1-2 shots!). Write that exact count in \`total_distinct_characters_seen\`.
+   - STEP B: Match each distinct character against EXISTING locked project characters by **stable identity ONLY**:
+     - skin/fruit/species color & texture,
+     - exact age group (child vs adult vs older/elder),
+     - facial structure, build/body proportions,
+     - hair style/color & facial hair (mustache/beard),
+     - distinct voice timbre.
+   - **HARD DISQUALIFIERS — MANDATORY \`new_characters\` ENTRY**:
+     - If ANY visible or speaking character differs in **skin/peel color, species, age group, gender, face shape, OR voice timbre** from every existing character, they are **100% A NEW CHARACTER**.
+     - Example: an older green-skinned jeweler with gray hair and mustache is NEVER a purple-skinned muscular adult man (e.g. Gérard) — NEVER map the jeweler's lines or presence to Gérard!
+     - NEVER omit a speaking or prominent secondary character (e.g., jeweler, clerk, cashier, doctor, waiter, seller, stranger, neighbor).
+     - NEVER force-map or merge a new character or new speaker onto an existing \`existing_character_id\`!
+     - SELF-INTERACTION BAN: A character MUST NEVER look at, hand objects to, or speak to themselves (e.g., NEVER write "Gérard looks left toward Gérard"). If two people interact, they MUST be two DIFFERENT character IDs!
+     - Clothes alone NEVER define identity: if the EXACT SAME person (same skin/face/age/voice) only changed outfit, keep their \`existing_character_id\` and log the outfit in \`outfit_changes\`.
+   - STEP C (CHECK): \`matched_existing_character_ids.length + new_characters.length\` MUST equal \`total_distinct_characters_seen\`.
+   - Every \`new:<temp_id>\` referenced anywhere in \`raw_scenes[].present_character_refs\` or \`raw_scenes[].speaker_turns[].speaker_ref\` MUST exist with that exact \`temp_id\` inside \`new_characters\`.
 
 3. **IDENTITY LOCK WITHOUT LOCKING CLOTHES**
    - For every character in \`new_characters\`, provide:
@@ -130,6 +147,7 @@ Analyze BOTH the visual track and the audio track of the attached video clip car
      - \`camera_motion_en\` (pure English): exact camera movement synchronized with dialogue and action throughout the scene — specify move type (static locked-off, slow push-in, pull-back, zoom-in, zoom-out, pan left/right, tilt up/down, tracking shot, subtle handheld sway/shake, whip pan, focus rack) AND exact relative timestamps showing **when** each move happens during speech (e.g., "0.0s-2.4s slow push-in on speaker's face as tension rises; 2.4s-4.0s gentle pan right to listener's reaction; subtle handheld micro-sway throughout").
      - \`camera_motion_fr\` (concise natural French): clear summary of camera movements during dialogue (ex: "Zoom lent avant pendant la réplique (0.0s–2.4s), puis panoramique droit vers la réaction (2.4s–4.0s)").
      - \`speech_pacing_en\` (pure English): overall vocal cadence, rhythm, interruptions, and tempo shift across the scene (e.g., "Starts calm and measured, accelerates into rapid excited speech mid-line, drops to a whispered hesitation at the end").
+     - **STRICT 1-SPEAKER-PER-BEAT & TURN-BY-TURN ISOLATION**: Every single line/turn MUST be its own separate \`speaker_turns\` entry belonging to **EXACTLY ONE speaker** with its own exact \`start_sec\` and \`end_sec\`. NEVER merge two speakers' lines (e.g., question by A + answer by B = 2 separate sequential beats). Each character says ONLY their own exact verbatim line at their exact timestamp. For EVERY individual line, verify **BOTH audio voice timbre AND on-screen lip movement / reaction** (e.g., the adult woman covering her mouth in shock, NOT the child).
      - For EVERY item in \`speaker_turns\`, capture exact timed dialogue beats:
        - \`start_sec\` / \`end_sec\`: exact timestamps in seconds.
        - \`pace\`: one of \`very slow\`, \`slow\`, \`measured\`, \`normal\`, \`fast\`, \`rushed\`, \`excited-rapid\`.
@@ -139,6 +157,7 @@ Analyze BOTH the visual track and the audio track of the attached video clip car
        - \`line_verbatim\`: 100% verbatim dialogue line with only validated character names swapped.
      - \`visual_action_en\` (pure English): exact chronological body motion throughout the scene from \`start_sec\` to \`end_sec\` (how characters move, shift weight, gesture, turn their heads, exchange glances, interact with props).
      - \`location_lighting_en\` (pure English): environment, exact props and placements, dramatic lighting direction/color, sharp shallow DOF.
+     - \`background_extras_en\` (optional pure English): silent non-speaking background extras/passersby ONLY (crowd, pedestrians, motionless guards). Leave empty "" if none.
      - \`emotions_fr\` (concise natural French): explicit emotions + exact facial cues and body language matching the source video (ex: "Choc et incrédulité : yeux écarquillés, sourcils levés, bouche entrouverte, main gauche portée au visage").
      - \`sfx_fr\` (concise natural French): subtle realistic sound effects matching physical actions.`;
 
@@ -148,6 +167,7 @@ const CLIP_ANALYSIS_SCHEMA = {
     clip_title_fr: { type: Type.STRING },
     detected_source_language: { type: Type.STRING },
     duration_sec: { type: Type.NUMBER },
+    total_distinct_characters_seen: { type: Type.INTEGER },
     matched_existing_character_ids: {
       type: Type.ARRAY,
       items: { type: Type.INTEGER },
@@ -234,6 +254,7 @@ const CLIP_ANALYSIS_SCHEMA = {
           speech_pacing_en: { type: Type.STRING },
           visual_action_en: { type: Type.STRING },
           location_lighting_en: { type: Type.STRING },
+          background_extras_en: { type: Type.STRING },
         },
         required: [
           "scene_number",
@@ -263,6 +284,7 @@ const CLIP_ANALYSIS_SCHEMA = {
     "clip_title_fr",
     "detected_source_language",
     "duration_sec",
+    "total_distinct_characters_seen",
     "matched_existing_character_ids",
     "new_characters",
     "outfit_changes",
@@ -326,7 +348,7 @@ function buildClipAnalysisPrompt({ project, existingCharacters, clipIndex, custo
             name: c.name,
             role: c.role,
             age_build: c.age_build,
-            category: c.category,
+                        category: c.category,
             source_look: c.source_look,
             identity_prompt: c.identity_prompt,
             active_outfit: { outfit_id: active.outfit_id, label: active.label, description: active.description },
@@ -350,9 +372,14 @@ function buildClipAnalysisPrompt({ project, existingCharacters, clipIndex, custo
     existingSummary,
     "",
     "STRICT REMINDERS:",
-    "- Copy/translate 100% of spoken dialogue VERBATIM in chronological order (NO summarizing, NO word-count limit).",
+    "- STEP 1: Count EVERY distinct ACTIVE character (speaks, interacts directly, or featured/close-up role) -> set `total_distinct_characters_seen`. Put silent background extras/passersby/motionless guards ONLY in `background_extras_en` (NEVER in `new_characters`!).",
+    "- STEP 2: Compare skin/peel color, age group, face shape, hair/mustache, and voice against EXISTING characters. Any character with a different skin/peel color, species, age group, gender, face, or voice MUST be added to `new_characters` (even a shopkeeper/jeweler/secondary speaker!).",
+    "- NEVER force-map a new speaker or new character onto an existing `existing_character_id` (and NEVER have a character look at or speak to themselves!).",
+    "- STRICT TURN-BY-TURN 1-SPEAKER-PER-BEAT: every spoken line is its own `speaker_turns` entry with exact `start_sec`/`end_sec` (question by A + answer by B = 2 separate beats). Verify BOTH voice timbre AND lip movement/reaction on every line so each character says ONLY their own exact words.",
+    "- Verify `matched_existing_character_ids.length + new_characters.length === total_distinct_characters_seen`, and every `new:<temp_id>` used in `raw_scenes` exists in `new_characters`.",
+    "- Copy/translate 100% of spoken dialogue IDENTICALLY VERBATIM in chronological order (exact words, fillers like 'euh', numbers, punctuation, ZERO typos like 'Hérritage', ZERO summarizing, ZERO dropped lines from any speaker).",
     "- Replace ONLY spoken character names with the validated/proposed new `name`.",
-    "- If an existing character changed clothes, keep `existing_character_id` and add an entry in `outfit_changes`.",
+    "- If the SAME existing character changed clothes, keep `existing_character_id` and add an entry in `outfit_changes`.",
     "- Never put clothing inside `identity_prompt`.",
     "- Describe EXACT facial expressions/micro-expressions (gaze, brows, mouth, tears, shock, smile, jaw tension) in `facial_expressions_en` and `emotions_fr`.",
     "- Describe EXACT hand gestures, finger positions, arm poses, and prop grips (left vs right hand) in `hand_gestures_en`.",
@@ -368,17 +395,27 @@ function compileFinalScenes({ rawAnalysis, charactersById, platformFormat, outpu
   const rawScenes = Array.isArray(rawAnalysis?.raw_scenes) ? rawAnalysis.raw_scenes : [];
   const tempMap = rawAnalysis?._temp_to_char_id || {};
 
+  const normKey = (k) => String(k || "").trim().toLowerCase();
+  const normalizedTempMap = {};
+  for (const [k, v] of Object.entries(tempMap)) {
+    normalizedTempMap[normKey(k)] = v;
+  }
+
   const resolveChar = (ref) => {
     const r = String(ref || "").trim();
     if (r.startsWith("existing:")) {
       return charactersById.get(Number(r.slice("existing:".length))) || null;
     }
     if (r.startsWith("new:")) {
-      const mappedId = tempMap[r.slice("new:".length)];
+      const key = normKey(r.slice("new:".length));
+      const mappedId = tempMap[r.slice("new:".length)] || normalizedTempMap[key];
       return mappedId ? charactersById.get(Number(mappedId)) || null : null;
     }
     const asNum = Number(r);
     if (!Number.isNaN(asNum) && charactersById.has(asNum)) return charactersById.get(asNum);
+    if (normalizedTempMap[normKey(r)]) {
+      return charactersById.get(Number(normalizedTempMap[normKey(r)])) || null;
+    }
     return null;
   };
 
@@ -408,24 +445,26 @@ function compileFinalScenes({ rawAnalysis, charactersById, platformFormat, outpu
           reference_image_url: active.reference_image_url || c.reference_image_url || null,
         };
       });
-    
+
     const lockedVisualBlocks = presentIds
       .map((id) => charactersById.get(id))
       .filter(Boolean)
       .map((c) => {
         const active = getActiveOutfit(c);
-        const outfitPart = active.description ? ` Wearing ${active.description}.` : "";
+        const cleanDesc = String(active.description || "").trim().replace(/[.]+$/g, "");
+        const outfitPart = cleanDesc ? ` Wearing ${cleanDesc}.` : "";
         return `${c.name} (${c.age_build || c.role}): ${c.identity_prompt}${outfitPart}`;
       });
 
     const imagePrompt = [
       `Cinematic hyper-detailed 3D still frame, ${fmt.framing_en}, shot-for-shot keyframe at ${Number(sc.start_sec || 0).toFixed(1)}s.`,
       lockedVisualBlocks.length ? `Locked characters (exact identity preserved, zero logo): ${lockedVisualBlocks.join(" | ")}` : "",
-      sc.body_pose_framing_en ? `Exact posture & camera framing at start_sec: ${sc.body_pose_framing_en}.` : "",
-      sc.facial_expressions_en ? `Exact facial expressions & emotions: ${sc.facial_expressions_en}.` : "",
-      sc.hand_gestures_en ? `Exact hand gestures, finger positions & prop interactions: ${sc.hand_gestures_en}.` : "",
-      sc.visual_action_en ? `Action & composition: ${sc.visual_action_en}.` : "",
-      sc.location_lighting_en ? `Environment & lighting: ${sc.location_lighting_en}.` : "",
+      sc.body_pose_framing_en ? `Exact posture & camera framing at start_sec: ${String(sc.body_pose_framing_en).trim().replace(/[.]+$/g, "")}.` : "",
+      sc.facial_expressions_en ? `Exact facial expressions & emotions: ${String(sc.facial_expressions_en).trim().replace(/[.]+$/g, "")}.` : "",
+      sc.hand_gestures_en ? `Exact hand gestures, finger positions & prop interactions: ${String(sc.hand_gestures_en).trim().replace(/[.]+$/g, "")}.` : "",
+      sc.visual_action_en ? `Action & composition: ${String(sc.visual_action_en).trim().replace(/[.]+$/g, "")}.` : "",
+      sc.location_lighting_en ? `Environment & lighting: ${String(sc.location_lighting_en).trim().replace(/[.]+$/g, "")}.` : "",
+      sc.background_extras_en ? `BACKGROUND EXTRAS (silent, non-speaking): ${String(sc.background_extras_en).trim().replace(/[.]+$/g, "")}.` : "",
       "Sharp shallow depth of field, rich organic textures, dramatic film lighting. No text, no captions, no watermarks, no @handles, no brand logos, no extra limbs, no extra fingers, no mutated hands, no flat plastic cartoon look.",
     ]
       .filter(Boolean)
@@ -478,15 +517,16 @@ function compileFinalScenes({ rawAnalysis, charactersById, platformFormat, outpu
     const grokPrompt = [
       `Cinematic hyper-detailed 3D video clip, ${fmt.framing_en}, duration ${Number(sc.duration_sec || 0).toFixed(1)}s.`,
       lockedVisualBlocks.length ? `Locked characters: ${lockedVisualBlocks.join(" | ")}` : "",
-      sc.body_pose_framing_en ? `Starting posture & camera framing: ${sc.body_pose_framing_en}.` : "",
-      sc.camera_motion_en ? `Camera motion synced with dialogue: ${sc.camera_motion_en}.` : "",
-      sc.facial_expressions_en ? `Exact facial expressions & emotion evolution: ${sc.facial_expressions_en}.` : "",
-      sc.hand_gestures_en ? `Exact hand gestures, finger movements & prop interactions: ${sc.hand_gestures_en}.` : "",
-      sc.visual_action_en ? `Body motion & action: ${sc.visual_action_en}.` : "",
-      sc.location_lighting_en ? `Environment & lighting: ${sc.location_lighting_en}.` : "",
-      sc.speech_pacing_en ? `Overall speech pacing: ${sc.speech_pacing_en}.` : "",
+      sc.body_pose_framing_en ? `Starting posture & camera framing: ${String(sc.body_pose_framing_en).trim().replace(/[.]+$/g, "")}.` : "",
+      sc.camera_motion_en ? `Camera motion synced with dialogue: ${String(sc.camera_motion_en).trim().replace(/[.]+$/g, "")}.` : "",
+      sc.facial_expressions_en ? `Exact facial expressions & emotion evolution: ${String(sc.facial_expressions_en).trim().replace(/[.]+$/g, "")}.` : "",
+      sc.hand_gestures_en ? `Exact hand gestures, finger movements & prop interactions: ${String(sc.hand_gestures_en).trim().replace(/[.]+$/g, "")}.` : "",
+      sc.visual_action_en ? `Body motion & action: ${String(sc.visual_action_en).trim().replace(/[.]+$/g, "")}.` : "",
+      sc.location_lighting_en ? `Environment & lighting: ${String(sc.location_lighting_en).trim().replace(/[.]+$/g, "")}.` : "",
+      sc.background_extras_en ? `BACKGROUND EXTRAS (silent, non-speaking): ${String(sc.background_extras_en).trim().replace(/[.]+$/g, "")}.` : "",
+      sc.speech_pacing_en ? `Overall speech pacing: ${String(sc.speech_pacing_en).trim().replace(/[.]+$/g, "")}.` : "",
       `Chronological beat-by-beat speaker lock & verbatim ${outputLanguage} dialogue: ${speakerLockBlock}`,
-      sc.sfx_fr ? `Subtle realistic SFX: ${sc.sfx_fr}.` : "",
+      sc.sfx_fr ? `Subtle realistic SFX: ${String(sc.sfx_fr).trim().replace(/[.]+$/g, "")}.` : "",
       "Negative constraints: no extra limbs, no extra fingers, no mutated hands, no plastic flat cartoon look, no burned-in subtitles, no on-screen text, no captions, no watermarks, no @handles, no brand logos.",
       "No background music, ambient room tone only.",
     ]
@@ -513,6 +553,7 @@ function compileFinalScenes({ rawAnalysis, charactersById, platformFormat, outpu
       speech_pacing_en: sc.speech_pacing_en || "",
       visual_action_en: sc.visual_action_en || "",
       location_lighting_en: sc.location_lighting_en || "",
+      background_extras_en: sc.background_extras_en || "",
       speaker_turns: turns,
       dialogue_beats: dialogueBeats,
     };
@@ -619,7 +660,7 @@ async function initDbAndSeedAdmin() {
     "INSERT INTO users (name, email, password_hash, role, status) VALUES ($1, $2, $3, 'admin', 'approved')",
     ["Administrateur", adminEmail, hash]
   );
-  console.log(`[FruitStudio v5.0] Admin seedé : ${adminEmail}`);
+  console.log(`[FruitStudio v5.2] Admin seedé : ${adminEmail}`);
 }
 
 function requireDb(_req, res, next) {
@@ -657,7 +698,7 @@ function extractToken(req) {
 
 async function requireAuth(req, res, next) {
   if (!pool) return res.status(503).json({ detail: "DATABASE_URL non configuré." });
-  const token = extractToken(req);
+    const token = extractToken(req);
   if (!token) return res.status(401).json({ detail: "Connexion requise." });
   let userId;
   try {
@@ -814,20 +855,85 @@ async function runClipAnalysisJob({ clipId, project, filePath, mimeType, keyPool
             systemInstruction: SYSTEM_PROMPT_V5_CLIP,
             responseMimeType: "application/json",
             responseSchema: CLIP_ANALYSIS_SCHEMA,
-            temperature: 0.25,
+            temperature: 0.15,
           },
         });
-                const rawJson = extractJsonText(response.text || "");
+
+        const rawJson = extractJsonText(response.text || "");
         if (!rawJson) throw new Error("Réponse vide de Gemini.");
         const parsed = JSON.parse(rawJson);
 
-        // 1. Insert any NEW unvalidated characters
+        // 1. Insert any NEW unvalidated characters (with normalized temp_id + orphan-speaker recovery)
+        const existingIdSet = new Set(existingChars.map((c) => Number(c.id)));
         const nextSlotRes = await pool.query("SELECT COALESCE(MAX(slot_number), 0) AS mx FROM characters WHERE project_id = $1", [project.id]);
         let nextSlot = Number(nextSlotRes.rows[0]?.mx || 0) + 1;
         const tempToCharId = {};
+        const normTempToCharId = {};
         const newCharIds = [];
+        const declaredNewChars = Array.isArray(parsed.new_characters) ? [...parsed.new_characters] : [];
 
-        for (const nc of parsed.new_characters || []) {
+        // Safety net: scan raw_scenes for ANY referenced `new:<id>` or unknown speaker ref missing from `new_characters`
+        const declaredNormIds = new Set(
+          declaredNewChars.map((nc) => String(nc?.temp_id || "").trim().toLowerCase()).filter(Boolean)
+        );
+        const orphanRefs = new Map();
+        const checkRef = (rawRef, hintLabel) => {
+          const r = String(rawRef || "").trim();
+          if (!r) return;
+          if (r.startsWith("existing:")) {
+            const eid = Number(r.slice("existing:".length));
+            if (!Number.isNaN(eid) && existingIdSet.has(eid)) return;
+            const key = `orphan_${r.toLowerCase().replace(/[^a-z0-9_]+/g, "_")}`;
+            if (!orphanRefs.has(key)) orphanRefs.set(key, { temp_id: r, label: hintLabel || r });
+            return;
+          }
+          if (r.startsWith("new:")) {
+            const rawTid = r.slice("new:".length).trim();
+            const normTid = rawTid.toLowerCase();
+            if (!declaredNormIds.has(normTid) && !orphanRefs.has(normTid)) {
+              orphanRefs.set(normTid, { temp_id: rawTid || `auto_${orphanRefs.size + 1}`, label: hintLabel || rawTid || "Nouveau personnage" });
+            }
+            return;
+          }
+          const asNum = Number(r);
+          if (!Number.isNaN(asNum) && existingIdSet.has(asNum)) return;
+          // Non-numeric raw label (e.g. "bijoutier", "jeweler", "Le vendeur")
+          const matchedExistingByName = existingChars.find(
+            (c) => String(c.name || "").trim().toLowerCase() === r.toLowerCase()
+          );
+          if (matchedExistingByName) return;
+          const normTid = r.toLowerCase();
+          if (!declaredNormIds.has(normTid) && !orphanRefs.has(normTid)) {
+            orphanRefs.set(normTid, { temp_id: r, label: hintLabel || r });
+          }
+        };
+
+        for (const sc of Array.isArray(parsed.raw_scenes) ? parsed.raw_scenes : []) {
+          for (const ref of sc.present_character_refs || []) checkRef(ref, sc.speakers_fr);
+          for (const turn of sc.speaker_turns || []) checkRef(turn.speaker_ref, turn.speaker_ref);
+        }
+
+        for (const [, orphan] of orphanRefs.entries()) {
+          const cleanLabel = String(orphan.label || orphan.temp_id || "Nouveau personnage").replace(/^new:/i, "").trim();
+          const prettyName = cleanLabel ? cleanLabel.charAt(0).toUpperCase() + cleanLabel.slice(1, 40) : `Personnage ${nextSlot}`;
+          declaredNewChars.push({
+            temp_id: orphan.temp_id,
+            source_look: `Auto-détecté depuis les scènes/dialogues (${cleanLabel}) — vérifie son apparence exacte.`,
+            name: prettyName,
+            role: "Nouveau personnage détecté",
+            age_build: "",
+            category: "auto",
+            identity_prompt: "",
+            voice_profile_en: "",
+            first_outfit_label: "Tenue 1",
+            first_outfit_description: "",
+          });
+          declaredNormIds.add(String(orphan.temp_id).trim().toLowerCase());
+        }
+
+        for (let idxNc = 0; idxNc < declaredNewChars.length; idxNc++) {
+          const nc = declaredNewChars[idxNc] || {};
+          const rawTempId = String(nc.temp_id || `auto_new_${idxNc + 1}`).trim();
           const outfits = [
             {
               outfit_id: "outfit_1",
@@ -856,8 +962,27 @@ async function runClipAnalysisJob({ clipId, project, filePath, mimeType, keyPool
             ]
           );
           const createdId = ins.rows[0].id;
-          tempToCharId[nc.temp_id] = createdId;
-          newCharIds.push(createdId);
+          tempToCharId[rawTempId] = createdId;
+          normTempToCharId[rawTempId.toLowerCase()] = createdId;
+          if (!newCharIds.includes(createdId)) newCharIds.push(createdId);
+        }
+
+        // Normalize raw_scenes refs so recovered orphan refs always resolve cleanly to `new:<temp_id>`
+        if (Array.isArray(parsed.raw_scenes) && orphanRefs.size > 0) {
+          const normalizeRef = (ref) => {
+            const r = String(ref || "").trim();
+            if (!r || r.startsWith("existing:") || r.startsWith("new:")) return r;
+            const norm = r.toLowerCase();
+            if (normTempToCharId[norm]) return `new:${r}`;
+            const exByName = existingChars.find((c) => String(c.name || "").trim().toLowerCase() === norm);
+            if (exByName) return `existing:${exByName.id}`;
+            return r;
+          };
+          parsed.raw_scenes = parsed.raw_scenes.map((sc) => ({
+            ...sc,
+            present_character_refs: (sc.present_character_refs || []).map(normalizeRef),
+            speaker_turns: (sc.speaker_turns || []).map((t) => ({ ...t, speaker_ref: normalizeRef(t.speaker_ref) })),
+          }));
         }
 
         // 2. Apply evolutionary OUTFIT CHANGES to existing characters (same id/name/identity!)
@@ -900,7 +1025,7 @@ async function runClipAnalysisJob({ clipId, project, filePath, mimeType, keyPool
             duration_sec: Number(parsed.duration_sec || 0),
             analysis_status: "awaiting_cast_validation",
             analysis_progress: 100,
-            analysis_step: `${newCharIds.length} nouveau(x) personnage(s) à valider avant génération des scènes.`,
+            analysis_step: `${newCharIds.length} nouveau(x) personnage(s) détecté(s) à valider avant génération des scènes${orphanRefs.size > 0 ? ` (${orphanRefs.size} récupéré(s) auto)` : ""}.`,
             detected_new_character_ids: newCharIds,
             raw_analysis: parsed,
             used_key_index: keyIndex,
@@ -923,7 +1048,7 @@ async function runClipAnalysisJob({ clipId, project, filePath, mimeType, keyPool
             detected_new_character_ids: [],
             raw_analysis: parsed,
             scenes,
-            used_key_index: keyIndex,
+                        used_key_index: keyIndex,
             failover_occurred: i > 0,
           });
         }
@@ -945,7 +1070,7 @@ async function runClipAnalysisJob({ clipId, project, filePath, mimeType, keyPool
     throw new Error(`Toutes les clés Gemini actives ont atteint leur quota : ${lastErr}`);
   } catch (err) {
     const safeMsg = scrubSecrets(err?.message || String(err), allSecrets);
-    console.error(`[FruitStudio v5.0] Erreur clip #${clipId} :`, safeMsg);
+    console.error(`[FruitStudio v5.2] Erreur clip #${clipId} :`, safeMsg);
     await updateClip({
       analysis_status: "error",
       analysis_progress: 0,
@@ -1217,7 +1342,7 @@ app.delete("/api/projects/:id", requireAuth, async (req, res) => {
     return res.json({ ok: true });
   } catch (err) {
     return res.status(500).json({ detail: err.message });
-      }
+  }
 });
 
 // ─── Characters & Evolutionary Outfits Routes ────────────────────────────────
@@ -1273,7 +1398,7 @@ app.post("/api/projects/:id/characters/:charId/validate", requireAuth, async (re
 
     const { rows } = await pool.query(
       `UPDATE characters
-       SET validated = TRUE,
+             SET validated = TRUE,
            name = COALESCE($1, name),
            identity_prompt = COALESCE($2, identity_prompt),
            outfits = $3::jsonb,
@@ -1571,7 +1696,7 @@ app.post("/api/generate-image", requireAuth, async (req, res) => {
         });
         usedRefEdit = true;
       } catch (editErr) {
-        console.warn("[FruitStudio v5.0] /edits indisponible, repli vers /generations :", scrubSecrets(editErr.message, [metaKey]));
+        console.warn("[FruitStudio v5.2] /edits indisponible, repli vers /generations :", scrubSecrets(editErr.message, [metaKey]));
       }
     }
 
@@ -1604,10 +1729,10 @@ app.post("/api/generate-image", requireAuth, async (req, res) => {
 
 // ─── Start Server + 5-Min Keep-Alive Auto-Ping ───────────────────────────────
 
-initDbAndSeedAdmin().catch((err) => console.error("[FruitStudio v5.0] Erreur init DB :", err.message));
+initDbAndSeedAdmin().catch((err) => console.error("[FruitStudio v5.2] Erreur init DB :", err.message));
 
 app.listen(PORT, "0.0.0.0", () => {
-  console.log(`[FruitStudio IA v5.0] Serveur prêt sur le port ${PORT} (model=${GEMINI_MODEL})`);
+  console.log(`[FruitStudio IA v5.2] Serveur prêt sur le port ${PORT} (model=${GEMINI_MODEL})`);
   const renderUrl = (process.env.RENDER_EXTERNAL_URL || "").trim().replace(/\/$/, "");
   if (renderUrl) {
     setInterval(() => {
@@ -1615,4 +1740,3 @@ app.listen(PORT, "0.0.0.0", () => {
     }, KEEP_ALIVE_MS);
   }
 });
-    

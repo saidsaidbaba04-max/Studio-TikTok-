@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FruitStudio IA v5.1 — Casting Verrouillé</title>
+  <title>FruitStudio IA v5.2 — Casting Verrouillé</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
@@ -77,7 +77,7 @@
       <div class="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-6">
         <div class="flex items-center gap-2.5">
           <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-orange-500 to-orange-600 text-base">🍐</div>
-          <span class="text-sm font-extrabold text-white sm:text-base">FruitStudio <span class="text-orange-500">IA</span> <span class="text-[10px] font-semibold text-zinc-400">v5.1</span></span>
+          <span class="text-sm font-extrabold text-white sm:text-base">FruitStudio <span class="text-orange-500">IA</span> <span class="text-[10px] font-semibold text-zinc-400">v5.2</span></span>
         </div>
 
         <div class="flex flex-wrap items-center gap-1.5">
@@ -232,6 +232,7 @@
             </div>
             <button id="finalizeClipBtn" type="button" class="hidden rounded-xl bg-emerald-500 px-4 py-2 text-xs font-extrabold text-zinc-950 hover:bg-emerald-400">✅ Finaliser les scènes</button>
           </div>
+          <div id="newCastAlertBanner" class="hidden rounded-xl border border-orange-500/60 bg-orange-500/15 px-3.5 py-2.5 text-xs text-orange-200"></div>
           <div id="castingGrid" class="grid grid-cols-1 gap-3 md:grid-cols-2"></div>
         </div>
 
@@ -742,8 +743,8 @@
           const rStart = Math.max(0, rawStart - sceneBaseStart) + relOffsetSec;
           const rEnd = Math.max(rStart + 0.2, rawEnd - sceneBaseStart + relOffsetSec);
           const text = String(b.text ?? b.line_verbatim ?? '').trim();
-          return `${fmtSec(rStart)}s-${fmtSec(rEnd)}s ${spName} (${voice}): "${text}"`;
-        }).filter((l) => !l.endsWith(': ""'));
+          return `${fmtSec(rStart)}s-${fmtSec(rEnd)}s ONLY ${spName} (${voice}) speaks: "${text}" (all others silent with closed mouths).`;
+        }).filter((l) => !l.includes('speaks: "" ('));
       }
       if (Array.isArray(sc.dialogue_fr) && sc.dialogue_fr.length) {
         return sc.dialogue_fr.map((line) => String(line || '').trim()).filter(Boolean);
@@ -804,7 +805,7 @@
           const ident = full?.identity_prompt || '';
           const activeO = full ? getActiveOutfitFor(full) : null;
           const outfitDesc = pc.outfit_description || activeO?.description || '';
-          const outfitPart = outfitDesc ? ` Wearing ${outfitDesc}.` : '';
+          const outfitPart = outfitDesc ? ` Wearing ${String(outfitDesc).trim().replace(/[.]+$/g, '')}.` : '';
           castLines.push(`- ${name}${ageBuild ? ` (${ageBuild})` : ''}: ${ident}${outfitPart}`);
         }
       });
@@ -839,15 +840,16 @@
         if (sc.hand_gestures_en) lines.push(`Hands & gestures: ${sc.hand_gestures_en.trim()}`);
         if (sc.visual_action_en) lines.push(`Action: ${sc.visual_action_en.trim()}`);
         if (sc.location_lighting_en && !shortMode) lines.push(`Setting: ${sc.location_lighting_en.trim()}`);
+        if (sc.background_extras_en && String(sc.background_extras_en).trim()) lines.push(`BACKGROUND EXTRAS (silent, non-speaking): ${String(sc.background_extras_en).trim().replace(/[.]+$/g, '')}.`);
 
         const dlgLines = buildRelativeDialogueLines(sc, origStart, relStart, allCharacters, outLang);
         if (dlgLines.length) {
-          lines.push(`Dialogue (${outLang}, 100% verbatim):`);
+          lines.push(`Dialogue (${outLang}, 100% verbatim — strict turn-by-turn, each character speaks ONLY their own line):`);
           dlgLines.forEach((dl) => lines.push(dl));
         } else {
           lines.push('Dialogue: (silent reaction, closed mouths)');
         }
-        if (sc.sfx_fr) sfxList.push(String(sc.sfx_fr).trim());
+        if (sc.sfx_fr) sfxList.push(String(sc.sfx_fr).trim().replace(/[.]+$/g, ''));
         lines.push('');
       });
 
@@ -867,7 +869,7 @@
         const ageBuild = full?.age_build || full?.role || pc.role || '';
         const ident = full?.identity_prompt || '';
         const outfitDesc = pc.outfit_description || '';
-        return `${name}${ageBuild ? ` (${ageBuild})` : ''}: ${ident}${outfitDesc ? ` Wearing ${outfitDesc}.` : ''}`;
+        return `${name}${ageBuild ? ` (${ageBuild})` : ''}: ${ident}${outfitDesc ? ` Wearing ${String(outfitDesc).trim().replace(/[.]+$/g, '')}.` : ''}`;
       });
 
       const lines = [
@@ -880,16 +882,17 @@
       if (sc.hand_gestures_en) lines.push(`Hands & gestures: ${sc.hand_gestures_en.trim()}`);
       if (sc.visual_action_en) lines.push(`Action: ${sc.visual_action_en.trim()}`);
       if (sc.location_lighting_en) lines.push(`Environment & lighting: ${sc.location_lighting_en.trim()}`);
+      if (sc.background_extras_en && String(sc.background_extras_en).trim()) lines.push(`BACKGROUND EXTRAS (silent, non-speaking): ${String(sc.background_extras_en).trim().replace(/[.]+$/g, '')}.`);
 
       const dlgLines = buildRelativeDialogueLines(sc, origStart, 0, allCharacters, outLang);
       if (dlgLines.length) {
-        lines.push(`Dialogue (${outLang}, 100% verbatim — all others silent with closed mouths):`);
+        lines.push(`Dialogue (${outLang}, 100% verbatim — strict turn-by-turn, each character speaks ONLY their own line):`);
         dlgLines.forEach((dl) => lines.push(dl));
       } else {
         lines.push('All characters stay silent with expressive reactions and closed mouths.');
       }
 
-      if (sc.sfx_fr) lines.push(`Subtle realistic SFX: ${sc.sfx_fr}.`);
+      if (sc.sfx_fr) lines.push(`Subtle realistic SFX: ${String(sc.sfx_fr).trim().replace(/[.]+$/g, '')}.`);
       lines.push('Negative constraints: no extra limbs, no extra fingers, no mutated hands, no plastic flat cartoon look, no burned-in subtitles, no on-screen text, no captions, no watermarks, no @handles, no brand logos.');
       lines.push('No background music, ambient room tone only.');
       return lines.join('\n');
@@ -924,6 +927,15 @@
         const allPendingValidated = [...pendingNewIds].every((id) => characters.find((ch) => ch.id === id)?.validated);
         finalizeBtn.classList.toggle('hidden', !(activeClip && activeClip.analysis_status === 'awaiting_cast_validation'));
         finalizeBtn.disabled = !allPendingValidated;
+        const alertBanner = document.getElementById('newCastAlertBanner');
+        const clipNewChars = [...pendingNewIds].map((id) => characters.find((ch) => ch.id === id)).filter(Boolean);
+        if (activeClip && activeClip.analysis_status === 'awaiting_cast_validation' && clipNewChars.length) {
+          const names = clipNewChars.map((ch) => `<strong>${esc(ch.name)}</strong> (${esc(ch.role || 'nouveau')})`).join(', ');
+          alertBanner.innerHTML = `⚠️ <strong>${clipNewChars.length} nouveau(x) personnage(s) détecté(s) dans le Clip ${activeClip.clip_index}</strong> : ${names}. Vérifie et valide leur fiche avant de générer les scènes.`;
+          alertBanner.classList.remove('hidden');
+        } else {
+          alertBanner.classList.add('hidden');
+        }
 
         const grid = document.getElementById('castingGrid');
         const validatedChars = characters.filter((c) => c.validated);
@@ -1054,8 +1066,43 @@
         document.getElementById('copyMergedFullBtn').onclick = () => copyText(mergedFull, `Script fusionné (0–${totalDurLabel} s) copié !`);
         document.getElementById('copyMergedShortBtn').onclick = () => copyText(mergedShort, 'Script court (image jointe) copié !');
 
-        const cleanGroks = activeClip.scenes.map((s) => buildCleanSceneGrokPrompt(s, currentProject, characters));
-        document.getElementById('scenesGrid').innerHTML = activeClip.scenes.map((s, idx) => `
+        let cleanGroks = activeClip.scenes.map((s) => buildCleanSceneGrokPrompt(s, currentProject, characters));
+        let mergedFullLive = mergedFull;
+        let mergedShortLive = mergedShort;
+
+        const refreshLivePrompts = (sceneIdx) => {
+          mergedFullLive = buildMergedClipPrompt(activeClip, currentProject, characters, false);
+          mergedShortLive = buildMergedClipPrompt(activeClip, currentProject, characters, true);
+          document.getElementById('mergedScriptPreview').textContent = mergedFullLive;
+          document.getElementById('copyMergedFullBtn').onclick = () => copyText(mergedFullLive, `Script fusionné (0–${totalDurLabel} s) copié !`);
+          document.getElementById('copyMergedShortBtn').onclick = () => copyText(mergedShortLive, 'Script court (image jointe) copié !');
+          if (typeof sceneIdx === 'number') {
+            cleanGroks[sceneIdx] = buildCleanSceneGrokPrompt(activeClip.scenes[sceneIdx], currentProject, characters);
+            const gEl = document.getElementById(`grok-prev-${sceneIdx}`);
+            if (gEl) gEl.textContent = cleanGroks[sceneIdx];
+          }
+        };
+
+        document.getElementById('scenesGrid').innerHTML = activeClip.scenes.map((s, idx) => {
+          const beats = Array.isArray(s.dialogue_beats) && s.dialogue_beats.length ? s.dialogue_beats : [];
+          const beatsHtml = beats.length
+            ? beats.map((b, bi) => {
+                const curSp = String(b.speaker || b.speaker_ref || '').trim();
+                const opts = characters.map((ch) => `<option value="${ch.id}" ${ch.name === curSp || String(b.speaker_ref || '') === `existing:${ch.id}` ? 'selected' : ''}>${esc(ch.name)}</option>`).join('');
+                const hasMatch = characters.some((ch) => ch.name === curSp || String(b.speaker_ref || '') === `existing:${ch.id}`);
+                const fallbackOpt = !hasMatch && curSp ? `<option value="raw:${esc(curSp)}" selected>${esc(curSp)}</option>` : '';
+                return `
+                  <div class="rounded-lg border border-white/10 bg-studio-card p-2 space-y-1.5">
+                    <div class="flex items-center gap-1.5">
+                      <span class="shrink-0 rounded bg-orange-500/15 px-1.5 py-0.5 text-[10px] font-bold text-orange-300">${Number(b.start_sec || 0).toFixed(1)}s–${Number(b.end_sec || 0).toFixed(1)}s</span>
+                      <select data-bsp="${idx}:${bi}" class="min-w-0 flex-1 rounded bg-studio-elevated px-1.5 py-0.5 text-[10px] font-bold text-white border border-white/10">${fallbackOpt}${opts}</select>
+                    </div>
+                    <textarea data-btxt="${idx}:${bi}" rows="2" class="w-full rounded border border-white/10 bg-studio-bg px-2 py-1 text-[11px] text-zinc-100 focus:border-orange-500/60 focus:outline-none">${esc(b.text ?? b.line_verbatim ?? '')}</textarea>
+                  </div>`;
+              }).join('')
+            : `<div class="text-[11px] text-zinc-300">${(s.dialogue_fr || []).map(esc).join('<br>') || '<span class="text-zinc-500">(Réaction silencieuse)</span>'}</div>`;
+
+          return `
           <article class="flex flex-col rounded-2xl border border-white/10 bg-studio-card p-4 space-y-2.5">
             <div class="flex items-center justify-between">
               <h3 class="text-sm font-extrabold text-white">Scène ${s.scene_number}</h3>
@@ -1063,16 +1110,75 @@
             </div>
             <p class="text-[11px] text-zinc-400"><strong class="text-white">Voix :</strong> ${esc(s.speakers_fr)} · <strong class="text-white">Émotion :</strong> ${esc(s.emotions_fr)}</p>
             <div class="flex flex-wrap gap-1">${(s.present_characters || []).map((pc) => `<span class="rounded-full bg-studio-elevated px-2 py-0.5 text-[10px] font-semibold text-orange-300">${esc(pc.name)} · ${esc(pc.outfit_label)}</span>`).join('')}</div>
-            <div class="rounded-xl border border-white/10 bg-studio-bg p-2.5 text-[11px] text-zinc-200">${(s.dialogue_fr || []).map(esc).join('<br>')}</div>
+            ${s.background_extras_en ? `<p class="text-[10px] text-zinc-500"><strong class="text-zinc-400">Figurants silencieux :</strong> ${esc(s.background_extras_en)}</p>` : ''}
+            <div class="rounded-xl border border-white/10 bg-studio-bg p-2.5 space-y-1.5">
+              <div class="flex items-center justify-between">
+                <span class="text-[10px] font-bold uppercase tracking-wide text-orange-300">Répliques (éditables)</span>
+                ${beats.length ? `<button data-bsave="${idx}" type="button" class="rounded-md bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300 hover:bg-emerald-500/30">💾 Sauvegarder les corrections</button>` : ''}
+              </div>
+              ${beatsHtml}
+            </div>
             <div id="sc-prev-${idx}" class="hidden"></div>
             <div class="rounded-xl border border-white/10 bg-studio-bg p-2.5"><span class="text-[10px] font-bold text-orange-400">IMAGE PROMPT (EN)</span><p class="mono mt-1 max-h-20 overflow-y-auto text-[10px] text-zinc-300">${esc(s.image_prompt)}</p></div>
-            <div class="rounded-xl border border-white/10 bg-studio-bg p-2.5"><span class="text-[10px] font-bold text-white">GROK PROMPT (EN · 0.0s→${fmtSec(s.duration_sec || (Number(s.end_sec||0)-Number(s.start_sec||0)))}s)</span><p class="mono mt-1 max-h-20 overflow-y-auto whitespace-pre-wrap text-[10px] text-zinc-300">${esc(cleanGroks[idx])}</p></div>
+            <div class="rounded-xl border border-white/10 bg-studio-bg p-2.5"><span class="text-[10px] font-bold text-white">GROK PROMPT (EN · 0.0s→${fmtSec(s.duration_sec || (Number(s.end_sec||0)-Number(s.start_sec||0)))}s)</span><p id="grok-prev-${idx}" class="mono mt-1 max-h-20 overflow-y-auto whitespace-pre-wrap text-[10px] text-zinc-300">${esc(cleanGroks[idx])}</p></div>
             <div class="mt-auto grid grid-cols-3 gap-1.5">
               <button data-sci="${idx}" class="rounded-xl bg-studio-elevated py-2 text-[11px] font-bold text-white">Copier Image</button>
               <button data-scm="${idx}" class="rounded-xl bg-[#f97316] py-2 text-[11px] font-bold text-white">Générer (Meta)</button>
               <button data-scg="${idx}" class="rounded-xl bg-orange-500/20 py-2 text-[11px] font-bold text-orange-300">Copier Grok</button>
             </div>
-          </article>`).join('');
+          </article>`;
+        }).join('');
+
+        // Wire live 1-click speaker swap & verbatim text editing
+        const syncDialogueFr = (sc) => {
+          if (Array.isArray(sc.dialogue_beats) && sc.dialogue_beats.length) {
+            sc.dialogue_fr = sc.dialogue_beats.map((b) => `${b.speaker || 'Personnage'} : "${String(b.text || '').trim()}"`);
+            sc.speakers_fr = [...new Set(sc.dialogue_beats.map((b) => b.speaker).filter(Boolean))].join(', ');
+          }
+        };
+        document.querySelectorAll('[data-bsp]').forEach((sel) => sel.onchange = () => {
+          const [si, bi] = sel.dataset.bsp.split(':').map(Number);
+          const sc = activeClip.scenes[si];
+          const beat = sc.dialogue_beats[bi];
+          const val = sel.value;
+          if (val.startsWith('raw:')) {
+            beat.speaker = val.slice(4);
+          } else {
+            const ch = characters.find((c) => c.id === Number(val));
+            if (ch) { beat.speaker = ch.name; beat.speaker_ref = `existing:${ch.id}`; }
+          }
+          syncDialogueFr(sc);
+          refreshLivePrompts(si);
+        });
+        document.querySelectorAll('[data-btxt]').forEach((ta) => ta.oninput = () => {
+          const [si, bi] = ta.dataset.btxt.split(':').map(Number);
+          const sc = activeClip.scenes[si];
+          sc.dialogue_beats[bi].text = ta.value;
+          if ('line_verbatim' in sc.dialogue_beats[bi]) sc.dialogue_beats[bi].line_verbatim = ta.value;
+          syncDialogueFr(sc);
+          refreshLivePrompts(si);
+        });
+        document.querySelectorAll('[data-bsave]').forEach((btn) => btn.onclick = async () => {
+          btn.disabled = true;
+          const prevTxt = btn.textContent;
+          btn.textContent = '...';
+          try {
+            const r = await fetch(`/api/projects/${currentProject.id}/clips/${activeClip.id}/scenes`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ scenes: activeClip.scenes }),
+            });
+            const d = await r.json();
+            if (!r.ok) throw new Error(d.detail || 'Erreur sauvegarde');
+            clips = clips.map((c) => c.id === d.clip.id ? d.clip : c);
+            showToast('Corrections sauvegardées ✓');
+          } catch (err) {
+            showToast(err.message, true);
+          } finally {
+            btn.disabled = false;
+            btn.textContent = prevTxt;
+          }
+        });
 
         document.querySelectorAll('[data-sci]').forEach((b) => b.onclick = () => copyText(activeClip.scenes[b.dataset.sci].image_prompt, 'Image copiée !'));
         document.querySelectorAll('[data-scg]').forEach((b) => b.onclick = () => copyText(cleanGroks[Number(b.dataset.scg)], 'Grok (0.0s) copié !'));

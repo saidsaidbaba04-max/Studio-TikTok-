@@ -96,7 +96,7 @@ Analyze BOTH the visual track and the audio track of the attached video clip car
 
 ### CORE V5.2 RULES (NON-NEGOTIABLE)
 
-1. **100% VERBATIM STORY & DIALOGUE — ZERO PARAPHRASING, ZERO SUMMARIZING**
+1. **100% VERBATIM STORY & DIALOGUE (UNLESS "IMPROVE DIALOGUE MODE" IS ENABLED IN THE REQUEST)**
    - NEVER rewrite, shorten, censor, summarize, fix, invent, or impose any word-count cap on the spoken dialogue.
    - Preserve exact spelling (ZERO typos — e.g. "Héritage", NOT "Hérritage"), exact filler words ("euh", "ah", "oh"), hesitations, punctuation, and exact numbers.
    - If \`output_language\` matches the source video's spoken language: produce a **100% identical word-for-word transcription** in strict chronological order, including EVERY speaker's lines (even secondary/shopkeeper/passerby characters!).
@@ -339,11 +339,12 @@ function normalizeMaxClipDuration(val) {
   return Math.max(4, Math.min(120, n));
 }
 
-function buildClipAnalysisPrompt({ project, existingCharacters, clipIndex, customUniverse, swaps }) {
+function buildClipAnalysisPrompt({ project, existingCharacters, clipIndex, customUniverse, swaps, rephraseEnabled }) {
   const fmt = resolvePlatformFormat(project.platform_format);
   const { directive } = buildUniverseDirective(project.character_universes, customUniverse);
   const outLang = String(project.output_language || "Français").trim();
   const maxDur = normalizeMaxClipDuration(project.max_clip_duration_sec);
+  const improveDialogue = rephraseEnabled !== undefined ? Boolean(rephraseEnabled) : Boolean(project.rephrase_enabled);
 
   const existingSummary = existingCharacters.length
     ? JSON.stringify(
@@ -373,6 +374,14 @@ function buildClipAnalysisPrompt({ project, existingCharacters, clipIndex, custo
     `FRAMING: ${fmt.framing_en}`,
     `OUTPUT DIALOGUE LANGUAGE: ${outLang}`,
     `MAXIMUM SCENE/CLIP DURATION: ${maxDur} seconds (split any beat > ${maxDur}s cleanly so duration_sec <= ${maxDur}.0).`,
+    improveDialogue
+      ? [
+          "DIALOGUE MODE: IMPROVE & POLISH (SAME MEANING & SCENE CONTEXT):",
+          `- Keep the EXACT same meaning, intent, emotion, speaker identity, turn-by-turn isolation (1-speaker-per-beat), and approximate spoken duration/lip-sync pace of each original line.`,
+          `- Rewrite the wording to be punchier, more natural, better-written, and engaging in ${outLang}.`,
+          "- STRICT ANTI-DRIFT RULE: NEVER invent off-topic dialogue, plot twists, or lines unrelated to what is actually happening in the scene; every rewritten line must match the exact visual action and emotional beat of the original line.",
+        ].join("\n")
+      : "DIALOGUE MODE: 100% VERBATIM (exact original words, ZERO paraphrasing, ZERO summarizing).",
     `UNIVERSE DIRECTIVE:\n${directive}`,
     swaps ? `USER SWAPS HINT:\n${swaps}` : "USER SWAPS HINT: None.",
     "",
@@ -385,7 +394,9 @@ function buildClipAnalysisPrompt({ project, existingCharacters, clipIndex, custo
     "- NEVER force-map a new speaker or new character onto an existing `existing_character_id` (and NEVER have a character look at or speak to themselves!).",
     "- STRICT TURN-BY-TURN 1-SPEAKER-PER-BEAT: every spoken line is its own `speaker_turns` entry with exact `start_sec`/`end_sec` (question by A + answer by B = 2 separate beats). Verify BOTH voice timbre AND lip movement/reaction on every line so each character says ONLY their own exact words.",
     "- Verify `matched_existing_character_ids.length + new_characters.length === total_distinct_characters_seen`, and every `new:<temp_id>` used in `raw_scenes` exists in `new_characters`.",
-    "- Copy/translate 100% of spoken dialogue IDENTICALLY VERBATIM in chronological order (exact words, fillers like 'euh', numbers, punctuation, ZERO typos like 'Hérritage', ZERO summarizing, ZERO dropped lines from any speaker).",
+    improveDialogue
+      ? "- For every spoken line in `speaker_turns` (`line_verbatim`) and `dialogue_lines`, rewrite it to be punchier, more natural, and engaging in the target language while preserving the EXACT same meaning, emotion, speaker, approximate duration, and scene context (zero off-topic drift, zero dropped turns, 1-speaker-per-beat)."
+      : "- Copy/translate 100% of spoken dialogue IDENTICALLY VERBATIM in chronological order (exact words, fillers like 'euh', numbers, punctuation, ZERO typos like 'Hérritage', ZERO summarizing, ZERO dropped lines from any speaker).",
     "- Replace ONLY spoken character names with the validated/proposed new `name`.",
     "- If the SAME existing character changed clothes, keep `existing_character_id` and add an entry in `outfit_changes`.",
     "- Never put clothing inside `identity_prompt`.",
@@ -753,6 +764,20 @@ function isQuotaError(err) {
   return ["429", "resource_exhausted", "quota", "rate limit", "too many requests"].some((k) => txt.includes(k));
 }
 
+function isTransientServerError(err) {
+  const txt = String(err?.message || err || "").toLowerCase();
+  return ["503", "unavailable", "overloaded", "high demand", "temporarily unavailable", "service unavailable"].some((k) => txt.includes(k));
+}
+
+function parseBoolFlag(val, fallback = false) {
+  if (val === undefined || val === null || val === "") return Boolean(fallback);
+  if (typeof val === "boolean") return val;
+  const s = String(val).trim().toLowerCase();
+  if (["true", "1", "yes", "on"].includes(s)) return true;
+  if (["false", "0", "no", "off"].includes(s)) return false;
+  return Boolean(fallback);
+}
+
 function parseGeminiPool(req) {
   const poolHeader = req.headers["x-gemini-api-keys"];
   const keys = [];
@@ -812,7 +837,7 @@ async function getProjectCharactersMap(projectId) {
 
 // ─── Background Gemini Clip Analysis Job ─────────────────────────────────────
 
-async function runClipAnalysisJob({ clipId, project, filePath, mimeType, keyPool, customUniverse, swaps, clipIndex }) {
+async function runClipAnalysisJob({ clipId, project, filePath, mimeType, keyPool, customUniverse, swaps, clipIndex, rephraseEnabled }) {
   const allSecrets = keyPool.map((k) => k.key);
   const updateClip = async (fields) => {
     const sets = [];
@@ -830,7 +855,8 @@ async function runClipAnalysisJob({ clipId, project, filePath, mimeType, keyPool
   try {
     await updateClip({ analysis_status: "processing", analysis_progress: 10, analysis_step: "Lecture du casting verrouillé..." });
     const { list: existingChars } = await getProjectCharactersMap(project.id);
-    const userPrompt = buildClipAnalysisPrompt({ project, existingCharacters: existingChars, clipIndex, customUniverse, swaps });
+    const improveDialogue = rephraseEnabled !== undefined ? Boolean(rephraseEnabled) : Boolean(project.rephrase_enabled);
+    const userPrompt = buildClipAnalysisPrompt({ project, existingCharacters: existingChars, clipIndex, customUniverse, swaps, rephraseEnabled: improveDialogue });
 
     let lastErr = "";
     for (let i = 0; i < keyPool.length; i++) {
@@ -851,25 +877,43 @@ async function runClipAnalysisJob({ clipId, project, filePath, mimeType, keyPool
           uploadedFile = await ai.files.get({ name: uploadedFile.name });
         }
 
-        await updateClip({ analysis_progress: 65, analysis_step: `Analyse casting & dialogue verbatim (Clé ${keyIndex})...` });
-        const response = await ai.models.generateContent({
-          model: GEMINI_MODEL,
-          contents: [
-            {
-              role: "user",
-              parts: [
-                { fileData: { fileUri: uploadedFile.uri, mimeType: uploadedFile.mimeType || "video/mp4" } },
-                { text: userPrompt },
+        const modeLabel = improveDialogue ? "dialogue amélioré" : "dialogue verbatim";
+        await updateClip({ analysis_progress: 65, analysis_step: `Analyse casting & ${modeLabel} (Clé ${keyIndex})...` });
+        const retryDelaysMs = [4000, 8000];
+        let response = null;
+        for (let attempt = 0; attempt <= retryDelaysMs.length; attempt++) {
+          try {
+            response = await ai.models.generateContent({
+              model: GEMINI_MODEL,
+              contents: [
+                {
+                  role: "user",
+                  parts: [
+                    { fileData: { fileUri: uploadedFile.uri, mimeType: uploadedFile.mimeType || "video/mp4" } },
+                    { text: userPrompt },
+                  ],
+                },
               ],
-            },
-          ],
-          config: {
-            systemInstruction: SYSTEM_PROMPT_V5_CLIP,
-            responseMimeType: "application/json",
-            responseSchema: CLIP_ANALYSIS_SCHEMA,
-            temperature: 0.15,
-          },
-        });
+              config: {
+                systemInstruction: SYSTEM_PROMPT_V5_CLIP,
+                responseMimeType: "application/json",
+                responseSchema: CLIP_ANALYSIS_SCHEMA,
+                temperature: improveDialogue ? 0.35 : 0.15,
+              },
+            });
+            break;
+          } catch (genErr) {
+            if (isTransientServerError(genErr) && attempt < retryDelaysMs.length) {
+              const delayMs = retryDelaysMs[attempt];
+              await updateClip({
+                analysis_step: `Serveur Gemini saturé (503) — nouvelle tentative ${attempt + 2}/3...`,
+              });
+              await sleep(delayMs);
+              continue;
+            }
+            throw genErr;
+          }
+        }
 
         const rawJson = extractJsonText(response.text || "");
         if (!rawJson) throw new Error("Réponse vide de Gemini.");
@@ -1295,11 +1339,12 @@ app.post("/api/projects", requireAuth, async (req, res) => {
     const universes = Array.isArray(req.body?.character_universes) ? req.body.character_universes : ["auto"];
     const outLang = String(req.body?.output_language || "Français").trim();
     const maxDur = normalizeMaxClipDuration(req.body?.max_clip_duration_sec);
+    const rephraseEnabled = parseBoolFlag(req.body?.rephrase_enabled, false);
     const { rows } = await pool.query(
       `INSERT INTO projects (user_id, title, platform_format, character_universes, output_language, rephrase_enabled, max_clip_duration_sec)
-       VALUES ($1,$2,$3,$4::jsonb,$5,FALSE,$6)
+       VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7)
        RETURNING *`,
-      [req.user.id, title, fmt, JSON.stringify(universes), outLang, maxDur]
+      [req.user.id, title, fmt, JSON.stringify(universes), outLang, rephraseEnabled, maxDur]
     );
     return res.json({ project: rows[0], characters: [], clips: [] });
   } catch (err) {
@@ -1333,6 +1378,7 @@ app.put("/api/projects/:id", requireAuth, async (req, res) => {
     if (req.body?.character_universes !== undefined) add("character_universes", req.body.character_universes, true);
     if (req.body?.output_language !== undefined) add("output_language", String(req.body.output_language).trim());
     if (req.body?.max_clip_duration_sec !== undefined) add("max_clip_duration_sec", normalizeMaxClipDuration(req.body.max_clip_duration_sec));
+    if (req.body?.rephrase_enabled !== undefined) add("rephrase_enabled", parseBoolFlag(req.body.rephrase_enabled, false));
     if (!sets.length) return res.status(400).json({ detail: "Aucun champ fourni." });
     sets.push("updated_at = NOW()");
     vals.push(projectId, req.user.id);
@@ -1497,6 +1543,8 @@ app.post("/api/projects/:id/clips", requireAuth, upload.single("video"), async (
     );
     const clip = rows[0];
 
+    const rephraseEnabled = parseBoolFlag(req.body?.rephrase_enabled, Boolean(project.rephrase_enabled));
+
     // Kick off background analysis and return 202 immediately
     setImmediate(() => {
       runClipAnalysisJob({
@@ -1508,6 +1556,7 @@ app.post("/api/projects/:id/clips", requireAuth, upload.single("video"), async (
         customUniverse: String(req.body?.custom_universe || ""),
         swaps: String(req.body?.character_swaps || ""),
         clipIndex,
+        rephraseEnabled,
       });
     });
 

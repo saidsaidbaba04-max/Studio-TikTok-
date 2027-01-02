@@ -180,6 +180,20 @@
           </div>
 
           <div>
+            <label for="maxDurationSelect" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-zinc-400">Durée max par clip / scène (secondes)</label>
+            <select id="maxDurationSelect" class="w-full rounded-xl border border-white/10 bg-studio-bg px-3 py-2 text-xs text-white focus:border-orange-500 focus:outline-none">
+              <option value="10" selected>10 s (défaut)</option>
+              <option value="15">15 s</option>
+              <option value="20">20 s</option>
+              <option value="30">30 s</option>
+              <option value="45">45 s</option>
+              <option value="60">60 s</option>
+              <option value="custom">Autre...</option>
+            </select>
+            <input id="customMaxDurationInput" type="number" min="4" max="120" value="10" placeholder="Entre 4 et 120 s" class="hidden mt-1.5 w-full rounded-xl border border-white/10 bg-studio-bg px-3 py-2 text-xs text-white focus:border-orange-500 focus:outline-none" />
+          </div>
+
+          <div>
             <label for="characterSwaps" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-zinc-400">Indications swaps (opt.)</label>
             <textarea id="characterSwaps" rows="2" placeholder="Père -> Poire adulte mince..." class="w-full rounded-xl border border-white/10 bg-studio-bg px-3 py-2 text-xs text-white"></textarea>
           </div>
@@ -188,7 +202,7 @@
           <div class="border-t border-white/10 pt-3 space-y-2.5">
             <div class="flex items-center justify-between">
               <span class="text-xs font-bold text-orange-400">+ Ajouter un Clip</span>
-              <span class="text-[10px] text-zinc-400">≤ 150 Mo · ≤ 10 s rec.</span>
+              <span id="uploadDurationHint" class="text-[10px] text-zinc-400">≤ 150 Mo · ≤ 10 s max</span>
             </div>
             <div id="dropZone" class="cursor-pointer rounded-xl border-2 border-dashed border-white/15 bg-studio-bg px-4 py-5 text-center hover:border-orange-500">
               <input id="videoInput" type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v,.webm" class="hidden" />
@@ -246,6 +260,7 @@
             <div class="flex gap-2">
               <button id="copyAllMdBtn" type="button" class="rounded-lg border border-white/10 bg-studio-elevated px-3 py-1.5 text-[11px] font-bold text-white">📋 Copier MD</button>
               <button id="downloadJsonBtn" type="button" class="rounded-lg border border-white/10 bg-studio-elevated px-3 py-1.5 text-[11px] font-bold text-orange-300">⬇️ JSON</button>
+              <button id="deleteActiveClipBtn" type="button" class="rounded-lg border border-rose-500/30 bg-rose-500/15 px-3 py-1.5 text-[11px] font-bold text-rose-300 hover:bg-rose-500/25">🗑️ Supprimer ce clip</button>
             </div>
           </div>
           <div id="mergedScriptCard" class="hidden rounded-2xl border border-orange-500/40 bg-studio-card p-4 space-y-3">
@@ -512,6 +527,56 @@
     // ─── Projects & Controls ──────────────────────────────────────────────
     function getSelectedUniverses() { return Array.from(document.querySelectorAll('.univ-cb:checked')).map((c) => c.value); }
     function getOutputLanguage() { const v = document.getElementById('languageSelect').value; return v === 'other' ? (document.getElementById('customLanguageInput').value.trim() || 'Français') : v; }
+    function clampMaxDuration(val) {
+      const n = Math.round(Number(val));
+      if (!Number.isFinite(n) || n <= 0) return 10;
+      return Math.max(4, Math.min(120, n));
+    }
+    function getMaxClipDuration() {
+      const sel = document.getElementById('maxDurationSelect');
+      if (!sel) return 10;
+      return sel.value === 'custom'
+        ? clampMaxDuration(document.getElementById('customMaxDurationInput').value)
+        : clampMaxDuration(sel.value);
+    }
+    function syncDurationHints(maxDur = getMaxClipDuration()) {
+      const hint = document.getElementById('uploadDurationHint');
+      if (hint) hint.textContent = `≤ 150 Mo · ≤ ${maxDur} s max`;
+      const mBtn = document.getElementById('copyMergedFullBtn');
+      const activeClip = clips.find((c) => c.id === activeClipId);
+      if (mBtn && !(activeClip && activeClip.analysis_status === 'done' && Array.isArray(activeClip.scenes) && activeClip.scenes.length)) {
+        mBtn.textContent = `Copier le script complet (0–${maxDur} s)`;
+      }
+    }
+    function setMaxClipDurationUI(val) {
+      const maxDur = clampMaxDuration(val);
+      const sel = document.getElementById('maxDurationSelect');
+      const customInp = document.getElementById('customMaxDurationInput');
+      const presets = ['10', '15', '20', '30', '45', '60'];
+      if (presets.includes(String(maxDur))) {
+        sel.value = String(maxDur);
+        customInp.classList.add('hidden');
+      } else {
+        sel.value = 'custom';
+        customInp.value = String(maxDur);
+        customInp.classList.remove('hidden');
+      }
+      syncDurationHints(maxDur);
+    }
+    async function persistMaxClipDuration() {
+      const maxDur = getMaxClipDuration();
+      syncDurationHints(maxDur);
+      if (!currentProject) return;
+      currentProject.max_clip_duration_sec = maxDur;
+      const r = await fetch(`/api/projects/${currentProject.id}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ max_clip_duration_sec: maxDur })
+      });
+      if (r.ok) {
+        currentProject = (await r.json()).project;
+        showToast(`Durée max : ${maxDur} s ✓`);
+      }
+    }
 
     document.querySelectorAll('.format-btn').forEach((btn) => btn.addEventListener('click', () => {
       document.getElementById('platformFormatInput').value = btn.dataset.format;
@@ -526,6 +591,21 @@
       document.getElementById('universeSummary').textContent = (vals.length ? vals : ['auto']).map((v) => UNIV_LABELS[v] || v).join(' + ');
     }));
     document.getElementById('languageSelect').addEventListener('change', (e) => document.getElementById('customLanguageInput').classList.toggle('hidden', e.target.value !== 'other'));
+    document.getElementById('maxDurationSelect').addEventListener('change', (e) => {
+      const isCustom = e.target.value === 'custom';
+      const customInp = document.getElementById('customMaxDurationInput');
+      customInp.classList.toggle('hidden', !isCustom);
+      if (!isCustom) persistMaxClipDuration();
+      else syncDurationHints(clampMaxDuration(customInp.value));
+    });
+    document.getElementById('customMaxDurationInput').addEventListener('change', () => {
+      const customInp = document.getElementById('customMaxDurationInput');
+      customInp.value = String(clampMaxDuration(customInp.value));
+      persistMaxClipDuration();
+    });
+    document.getElementById('customMaxDurationInput').addEventListener('input', () => {
+      syncDurationHints(clampMaxDuration(document.getElementById('customMaxDurationInput').value));
+    });
 
     async function loadProjectsList() {
       const r = await fetch('/api/projects'); const { projects } = await r.json();
@@ -551,7 +631,8 @@
           title: document.getElementById('projectTitleInput').value.trim() || 'Nouveau projet',
           platform_format: document.getElementById('platformFormatInput').value,
           character_universes: getSelectedUniverses(),
-          output_language: getOutputLanguage()
+          output_language: getOutputLanguage(),
+          max_clip_duration_sec: getMaxClipDuration()
         })
       });
       const d = await r.json();
@@ -562,6 +643,7 @@
     document.getElementById('newProjectBtn').addEventListener('click', () => {
       currentProject = null; characters = []; clips = []; activeClipId = null;
       document.getElementById('projectTitleInput').value = 'Nouveau projet';
+      setMaxClipDurationUI(10);
       document.getElementById('projectsDrawer').classList.add('hidden');
       renderWorkspace();
     });
@@ -574,10 +656,11 @@
           title: document.getElementById('projectTitleInput').value.trim(),
           platform_format: document.getElementById('platformFormatInput').value,
           character_universes: getSelectedUniverses(),
-          output_language: getOutputLanguage()
+          output_language: getOutputLanguage(),
+          max_clip_duration_sec: getMaxClipDuration()
         })
       });
-      if (r.ok) { currentProject = (await r.json()).project; showToast('Projet sauvegardé ✓'); }
+      if (r.ok) { currentProject = (await r.json()).project; setMaxClipDurationUI(currentProject.max_clip_duration_sec || 10); showToast('Projet sauvegardé ✓'); }
     });
 
     async function openProject(id) {
@@ -587,6 +670,7 @@
       currentProject = d.project; characters = d.characters || []; clips = d.clips || [];
       document.getElementById('projectTitleInput').value = currentProject.title;
       document.getElementById('platformFormatInput').value = currentProject.platform_format;
+      setMaxClipDurationUI(currentProject.max_clip_duration_sec || 10);
       activeClipId = clips.length ? clips[clips.length - 1].id : null;
       renderWorkspace();
       const active = clips.find((c) => c.id === activeClipId);
@@ -910,11 +994,35 @@
       }
 
       document.getElementById('emptyWorkspace').classList.add('hidden');
+      const deleteClip = async (clipId) => {
+        if (!currentProject) return;
+        const target = clips.find((c) => c.id === clipId);
+        if (!target) return;
+        if (!confirm(`Supprimer le Clip ${target.clip_index} de ce projet ? Les autres clips et le projet seront conservés.`)) return;
+        try {
+          const r = await fetch(`/api/projects/${currentProject.id}/clips/${clipId}`, { method: 'DELETE' });
+          const d = await r.json();
+          if (!r.ok) throw new Error(d.detail || 'Erreur suppression du clip');
+          clearInterval(pollTimer);
+          clips = clips.filter((c) => c.id !== clipId);
+          if (Array.isArray(d.characters)) characters = d.characters;
+          if (activeClipId === clipId) activeClipId = clips.length ? clips[clips.length - 1].id : null;
+          showToast(`Clip ${target.clip_index} supprimé ✓`);
+          renderWorkspace();
+        } catch (err) {
+          showToast(err.message, true);
+        }
+      };
+
       tabsEl.innerHTML = clips.map((c) => `
-        <button data-ct="${c.id}" class="rounded-lg px-3 py-1 text-xs font-bold ${c.id === activeClipId ? 'bg-[#f97316] text-white' : 'bg-studio-elevated text-zinc-300'}">
-          Clip ${c.clip_index} ${c.analysis_status === 'awaiting_cast_validation' ? '⏳' : c.analysis_status === 'done' ? '✓' : ''}
-        </button>`).join('');
+        <div class="inline-flex items-center overflow-hidden rounded-lg border ${c.id === activeClipId ? 'border-orange-500 bg-[#f97316] text-white' : 'border-white/10 bg-studio-elevated text-zinc-300'}">
+          <button data-ct="${c.id}" type="button" class="px-2.5 py-1 text-xs font-bold">
+            Clip ${c.clip_index} ${c.analysis_status === 'awaiting_cast_validation' ? '⏳' : c.analysis_status === 'done' ? '✓' : c.analysis_status === 'error' ? '⚠️' : ''}
+          </button>
+          <button data-cdel="${c.id}" type="button" title="Supprimer le Clip ${c.clip_index}" class="border-l ${c.id === activeClipId ? 'border-white/25 hover:bg-rose-600' : 'border-white/10 hover:bg-rose-500/30 hover:text-rose-200'} px-2 py-1 text-[11px] font-bold">×</button>
+        </div>`).join('');
       tabsEl.querySelectorAll('[data-ct]').forEach((b) => b.onclick = () => { activeClipId = Number(b.dataset.ct); renderWorkspace(); });
+      tabsEl.querySelectorAll('[data-cdel]').forEach((b) => b.onclick = () => deleteClip(Number(b.dataset.cdel)));
 
       const activeClip = clips.find((c) => c.id === activeClipId);
       const pendingNewIds = new Set((activeClip?.detected_new_character_ids || []).map(Number));
@@ -1052,6 +1160,7 @@
       if (activeClip && activeClip.analysis_status === 'done' && Array.isArray(activeClip.scenes) && activeClip.scenes.length) {
         scenesSec.classList.remove('hidden');
         document.getElementById('activeClipTitle').textContent = `Clip ${activeClip.clip_index} — ${activeClip.title}`;
+        document.getElementById('deleteActiveClipBtn').onclick = () => deleteClip(activeClip.id);
         const totalClipDur = getClipTotalDuration(activeClip);
         const totalDurLabel = fmtSec(totalClipDur);
         document.getElementById('activeClipMeta').textContent = `${activeClip.scenes.length} scènes · ${totalDurLabel} s · Clé Gemini ${activeClip.used_key_index || '?'}${activeClip.failover_occurred ? ' (bascule auto)' : ''}`;

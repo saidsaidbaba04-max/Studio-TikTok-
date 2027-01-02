@@ -136,7 +136,7 @@ Analyze BOTH the visual track and the audio track of the attached video clip car
      - \`voice_profile_en\`: exact voice timbre, gender, age, AND target \`output_language\` + natural accent.
 
 4. **SHOT-FOR-SHOT SCENES, CLEAN VISUALS & NO WATERMARKS**
-   - Extract real chronological scenes matching source pacing (no artificial forcing to 10s; split beats >10s cleanly so \`duration_sec <= 10.0\`).
+   - Extract real chronological scenes matching source pacing (no artificial forcing to the max limit; split beats longer than the configured maximum duration cleanly so \`duration_sec <= max_duration_sec\`).
    - Strip ALL TikTok/Reels watermarks, \`@handles\`, brand logos, trademarks, and burned-in captions/text overlays from visual descriptions.
    - For \`present_character_refs\`, use \`"existing:<id>"\` for matched existing characters, or \`"new:<temp_id>"\` for newly detected characters in this clip.
    - For \`dialogue_lines\`, provide an array of exact verbatim spoken lines in chronological order, prefixed with the speaker name when helpful (or exact line text).
@@ -157,7 +157,7 @@ Analyze BOTH the visual track and the audio track of the attached video clip car
        - \`line_verbatim\`: 100% verbatim dialogue line with only validated character names swapped.
      - \`visual_action_en\` (pure English): exact chronological body motion throughout the scene from \`start_sec\` to \`end_sec\` (how characters move, shift weight, gesture, turn their heads, exchange glances, interact with props).
      - \`location_lighting_en\` (pure English): environment, exact props and placements, dramatic lighting direction/color, sharp shallow DOF.
-     - \`background_extras_en\` (optional pure English): silent non-speaking background extras/passersby ONLY (crowd, pedestrians, motionless guards). Leave empty "" if none.
+     - \`background_extras_en\` (optional pure English): silent non-speaking background extras/passersby ONLY (crowd, pedestrians, motionless guards). Leave empty \"\" if none.
      - \`emotions_fr\` (concise natural French): explicit emotions + exact facial cues and body language matching the source video (ex: "Choc et incrédulité : yeux écarquillés, sourcils levés, bouche entrouverte, main gauche portée au visage").
      - \`sfx_fr\` (concise natural French): subtle realistic sound effects matching physical actions.`;
 
@@ -333,10 +333,17 @@ function getActiveOutfit(character) {
   return found || outfits[outfits.length - 1] || { outfit_id: "outfit_1", label: "Tenue 1", description: "" };
 }
 
+function normalizeMaxClipDuration(val) {
+  const n = Math.round(Number(val));
+  if (!Number.isFinite(n) || n <= 0) return 10;
+  return Math.max(4, Math.min(120, n));
+}
+
 function buildClipAnalysisPrompt({ project, existingCharacters, clipIndex, customUniverse, swaps }) {
   const fmt = resolvePlatformFormat(project.platform_format);
   const { directive } = buildUniverseDirective(project.character_universes, customUniverse);
   const outLang = String(project.output_language || "Français").trim();
+  const maxDur = normalizeMaxClipDuration(project.max_clip_duration_sec);
 
   const existingSummary = existingCharacters.length
     ? JSON.stringify(
@@ -348,7 +355,7 @@ function buildClipAnalysisPrompt({ project, existingCharacters, clipIndex, custo
             name: c.name,
             role: c.role,
             age_build: c.age_build,
-                        category: c.category,
+            category: c.category,
             source_look: c.source_look,
             identity_prompt: c.identity_prompt,
             active_outfit: { outfit_id: active.outfit_id, label: active.label, description: active.description },
@@ -365,6 +372,7 @@ function buildClipAnalysisPrompt({ project, existingCharacters, clipIndex, custo
     `TARGET PLATFORM FORMAT: ${fmt.key} (${fmt.aspect_ratio})`,
     `FRAMING: ${fmt.framing_en}`,
     `OUTPUT DIALOGUE LANGUAGE: ${outLang}`,
+    `MAXIMUM SCENE/CLIP DURATION: ${maxDur} seconds (split any beat > ${maxDur}s cleanly so duration_sec <= ${maxDur}.0).`,
     `UNIVERSE DIRECTIVE:\n${directive}`,
     swaps ? `USER SWAPS HINT:\n${swaps}` : "USER SWAPS HINT: None.",
     "",
@@ -386,11 +394,13 @@ function buildClipAnalysisPrompt({ project, existingCharacters, clipIndex, custo
     "- Describe EXACT body posture, screen placement, head tilt, and camera shot/angle at `start_sec` in `body_pose_framing_en`, and exact body motion throughout the scene in `visual_action_en`.",
     "- Describe EXACT camera movements during dialogue (zoom, push-in, pull-back, pan, tilt, tracking, handheld sway, rack focus, static) WITH relative timestamps in `camera_motion_en` and `camera_motion_fr`.",
     "- For EVERY spoken line in `speaker_turns`, measure exact `pace` (very slow/slow/measured/normal/fast/rushed/excited-rapid), `tone_volume`, `pauses` (with rough duration like 0.4s pause), and `lip_sync_note`, plus overall `speech_pacing_en`.",
+    `- Respect the configured maximum duration: keep every scene duration_sec <= ${maxDur}.0s (split longer beats cleanly without dropping dialogue).`,
     "- Strip all watermarks, @handles, brand logos, and burned-in captions.",
   ].join("\n");
 }
 
-function compileFinalScenes({ rawAnalysis, charactersById, platformFormat, outputLanguage }) {
+function compileFinalScenes({ rawAnalysis, charactersById, platformFormat, outputLanguage, maxDurationSec = 10 }) {
+  const maxDur = normalizeMaxClipDuration(maxDurationSec);
   const fmt = resolvePlatformFormat(platformFormat);
   const rawScenes = Array.isArray(rawAnalysis?.raw_scenes) ? rawAnalysis.raw_scenes : [];
   const tempMap = rawAnalysis?._temp_to_char_id || {};
@@ -537,7 +547,7 @@ function compileFinalScenes({ rawAnalysis, charactersById, platformFormat, outpu
       scene_number: sc.scene_number || idx + 1,
       start_sec: Number(sc.start_sec || 0),
       end_sec: Number(sc.end_sec || 0),
-      duration_sec: Math.min(10.0, Number(sc.duration_sec || 0)),
+      duration_sec: Math.min(maxDur, Number(sc.duration_sec || 0)),
       speakers_fr: sc.speakers_fr || "",
       dialogue_fr: Array.isArray(sc.dialogue_fr) ? sc.dialogue_fr : [],
       emotions_fr: sc.emotions_fr || "",
@@ -595,11 +605,13 @@ async function initDbAndSeedAdmin() {
       character_universes JSONB NOT NULL DEFAULT '["auto"]'::jsonb,
       output_language VARCHAR(80) NOT NULL DEFAULT 'Français',
       rephrase_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      max_clip_duration_sec INTEGER NOT NULL DEFAULT 10,
       result_json JSONB NOT NULL DEFAULT '{}'::jsonb,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     ALTER TABLE projects ADD COLUMN IF NOT EXISTS source_language VARCHAR(80) DEFAULT '';
+    ALTER TABLE projects ADD COLUMN IF NOT EXISTS max_clip_duration_sec INTEGER NOT NULL DEFAULT 10;
     CREATE INDEX IF NOT EXISTS idx_projects_user_id ON projects(user_id);
 
     CREATE TABLE IF NOT EXISTS characters (
@@ -698,7 +710,7 @@ function extractToken(req) {
 
 async function requireAuth(req, res, next) {
   if (!pool) return res.status(503).json({ detail: "DATABASE_URL non configuré." });
-    const token = extractToken(req);
+  const token = extractToken(req);
   if (!token) return res.status(401).json({ detail: "Connexion requise." });
   let userId;
   try {
@@ -1038,6 +1050,7 @@ async function runClipAnalysisJob({ clipId, project, filePath, mimeType, keyPool
             charactersById: charMap,
             platformFormat: project.platform_format,
             outputLanguage: project.output_language,
+            maxDurationSec: project.max_clip_duration_sec || 10,
           });
           await updateClip({
             title: (parsed.clip_title_fr || `Clip ${clipIndex}`).slice(0, 200),
@@ -1048,7 +1061,7 @@ async function runClipAnalysisJob({ clipId, project, filePath, mimeType, keyPool
             detected_new_character_ids: [],
             raw_analysis: parsed,
             scenes,
-                        used_key_index: keyIndex,
+            used_key_index: keyIndex,
             failover_occurred: i > 0,
           });
         }
@@ -1281,11 +1294,12 @@ app.post("/api/projects", requireAuth, async (req, res) => {
     const fmt = resolvePlatformFormat(req.body?.platform_format).key;
     const universes = Array.isArray(req.body?.character_universes) ? req.body.character_universes : ["auto"];
     const outLang = String(req.body?.output_language || "Français").trim();
+    const maxDur = normalizeMaxClipDuration(req.body?.max_clip_duration_sec);
     const { rows } = await pool.query(
-      `INSERT INTO projects (user_id, title, platform_format, character_universes, output_language, rephrase_enabled)
-       VALUES ($1,$2,$3,$4::jsonb,$5,FALSE)
+      `INSERT INTO projects (user_id, title, platform_format, character_universes, output_language, rephrase_enabled, max_clip_duration_sec)
+       VALUES ($1,$2,$3,$4::jsonb,$5,FALSE,$6)
        RETURNING *`,
-      [req.user.id, title, fmt, JSON.stringify(universes), outLang]
+      [req.user.id, title, fmt, JSON.stringify(universes), outLang, maxDur]
     );
     return res.json({ project: rows[0], characters: [], clips: [] });
   } catch (err) {
@@ -1318,6 +1332,7 @@ app.put("/api/projects/:id", requireAuth, async (req, res) => {
     if (req.body?.platform_format !== undefined) add("platform_format", resolvePlatformFormat(req.body.platform_format).key);
     if (req.body?.character_universes !== undefined) add("character_universes", req.body.character_universes, true);
     if (req.body?.output_language !== undefined) add("output_language", String(req.body.output_language).trim());
+    if (req.body?.max_clip_duration_sec !== undefined) add("max_clip_duration_sec", normalizeMaxClipDuration(req.body.max_clip_duration_sec));
     if (!sets.length) return res.status(400).json({ detail: "Aucun champ fourni." });
     sets.push("updated_at = NOW()");
     vals.push(projectId, req.user.id);
@@ -1398,7 +1413,7 @@ app.post("/api/projects/:id/characters/:charId/validate", requireAuth, async (re
 
     const { rows } = await pool.query(
       `UPDATE characters
-             SET validated = TRUE,
+       SET validated = TRUE,
            name = COALESCE($1, name),
            identity_prompt = COALESCE($2, identity_prompt),
            outfits = $3::jsonb,
@@ -1598,6 +1613,7 @@ app.post("/api/projects/:id/clips/:clipId/finalize", requireAuth, async (req, re
       charactersById: charMap,
       platformFormat: project.platform_format,
       outputLanguage: project.output_language,
+      maxDurationSec: project.max_clip_duration_sec || 10,
     });
 
     const { rows } = await pool.query(
@@ -1638,12 +1654,39 @@ app.delete("/api/projects/:id/clips/:clipId", requireAuth, async (req, res) => {
   try {
     const project = await getOwnedProject(Number(req.params.id), req.user.id);
     if (!project) return res.status(404).json({ detail: "Projet introuvable." });
-    const { rows } = await pool.query("DELETE FROM clips WHERE id = $1 AND project_id = $2 RETURNING id", [
-      Number(req.params.clipId),
-      project.id,
-    ]);
+    const clipId = Number(req.params.clipId);
+    const { rows } = await pool.query(
+      "DELETE FROM clips WHERE id = $1 AND project_id = $2 RETURNING id, detected_new_character_ids",
+      [clipId, project.id]
+    );
     if (!rows.length) return res.status(404).json({ detail: "Clip introuvable." });
-    return res.json({ ok: true });
+
+    // Clean up any unvalidated characters that were ONLY introduced by the deleted clip
+    const pendingIds = Array.isArray(rows[0].detected_new_character_ids)
+      ? rows[0].detected_new_character_ids.map(Number).filter((n) => !Number.isNaN(n) && n > 0)
+      : [];
+    if (pendingIds.length > 0) {
+      const otherClipsRes = await pool.query(
+        "SELECT detected_new_character_ids FROM clips WHERE project_id = $1",
+        [project.id]
+      );
+      const stillReferenced = new Set();
+      for (const oc of otherClipsRes.rows) {
+        if (Array.isArray(oc.detected_new_character_ids)) {
+          oc.detected_new_character_ids.forEach((cid) => stillReferenced.add(Number(cid)));
+        }
+      }
+      const orphanCharIds = pendingIds.filter((cid) => !stillReferenced.has(cid));
+      if (orphanCharIds.length > 0) {
+        await pool.query(
+          "DELETE FROM characters WHERE project_id = $1 AND validated = FALSE AND id = ANY($2::int[])",
+          [project.id, orphanCharIds]
+        );
+      }
+    }
+
+    const { list: characters } = await getProjectCharactersMap(project.id);
+    return res.json({ ok: true, deleted_clip_id: clipId, characters });
   } catch (err) {
     return res.status(500).json({ detail: err.message });
   }
